@@ -112,6 +112,9 @@ CORTEX_FLAGS = ("use_memory", "memory_slots", "memory_slots_iter", "memory_heads
                 "e_store_norm_target",
                 # Post-mortem `carrydrop`: training-only, persisted as e_dropout is.
                 "carry_dropout",
+                # Phase 1 conditional limbs: carry_age_pos moves every position
+                # (an eval without it reads the rows at 0); xbatch is training-only.
+                "carry_age_pos", "carry_xbatch_frac",
                 # v2: v2_pairing sets the score heads' shapes (an eval at the
                 # default cannot load an `independent` limb); the Z cap is the
                 # stored state; warm_* record the training condition.

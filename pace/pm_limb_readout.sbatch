@@ -34,6 +34,16 @@
 #         the original v2capwarm, whose first read-out ran without them.
 #         REST_ONLY=1 on [10]: ONLY depth/ + babilong/ then mc/ (~3-4.5 h), for
 #         a read-out the wall cut off after content.
+#     [13] babi_age / [14] babi_xb (pm_limbs --array=11 / 12): the same battery,
+#         read against babi and babi_ctrl.  babi_age is REBUILT with
+#         carry_age_pos=true (it persists: a rebuild without it reads every row
+#         at position 0); babi_xb's swap is training-only, so it reads as babi.
+#     [11] babi / [12] babi_ctrl (2026-11-29, pm_limbs --array=9-10): the
+#         probe_plan_20261129 Phase 2 gate battery -- PG-19 val NLL, MC,
+#         BABILong qa1-qa3 1k-32k, LongMemEval, and on babi also depth/ and
+#         the read probe (R).  babi reads at 46558 (STOP_BABI); its midpoint
+#         45558 for the "not eroding" row: STOP_BABI=45558 GATE_MID=1 (read
+#         probe only).  ~10-14 h on babi: -t 16:00:00.
 #   COMPARE_ONLY=1 with --array=0: ONLY depth/ + babilong/ on pm-both, the
 #         baseline v2capwarm is read against (same steps, same flags).
 #   depth/    diag_chunk1_drift drift,gates,restart,recency on 202-chunk books:
@@ -77,10 +87,10 @@ cd $SLURM_SUBMIT_DIR
 source pace/pm_common.sh
 pm_env
 
-LIMBS=(both eonly zonly edrop recall recall_ctrl ref_cortex ref_control lownorm carrydrop v2capwarm)
+LIMBS=(both eonly zonly edrop recall recall_ctrl ref_cortex ref_control lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb)
 IDX=${SLURM_ARRAY_TASK_ID:-0}
 LIMB=${LIMBS[$IDX]}
-[ -n "$LIMB" ] || { echo "no task at index $IDX (use --array=0-10)"; exit 0; }
+[ -n "$LIMB" ] || { echo "no task at index $IDX (use --array=0-14)"; exit 0; }
 LOWNORM_TARGET=${LOWNORM_TARGET:-4.5}
 E_CAP=${E_CAP:-82}                    # pm_limbs' default: what v2capwarm trained at
 V2_PAIRING=${V2_PAIRING:-paired}      # what the limb trained with (pm_limbs V2_PAIRING)
@@ -88,6 +98,10 @@ BABILONG_PATH=${BABILONG_PATH:-data/babilong-1k}
 BABILONG_REPO=${BABILONG_REPO:-RMT-team/babilong-1k-samples}
 BABILONG_MAX=${BABILONG_MAX:-250}
 STOP=${STOP:-40146}
+# babi branched the 48 h v2 run (independent pairing) at 44558; babi_ctrl
+# branched c-chunked at 38146, so it keeps STOP 40146
+case "$LIMB" in babi|babi_age|babi_xb) IS_BABI=1 ;; *) IS_BABI="" ;; esac
+[ -n "$IS_BABI" ] && { STOP=${STOP_BABI:-46558}; V2_PAIRING=independent; }
 RECALL_VAL=${RECALL_VAL:-data/pg19_val_recall_len4096}
 RC_ALL=0
 step() { echo ""; echo "--- [$LIMB] $1  ($(date +%H:%M:%S))"; }
@@ -101,7 +115,7 @@ case "$LIMB" in
         RES="eval_results/pm/limbs/$LIMB_RUN"
         mkdir -p "$RES"
         [ -f "$CKPT/chkpt.pt" ] || { echo "ERROR: no $CKPT/chkpt.pt -- did pm_limbs[$IDX] finish?"; exit 1; }
-        if [ "$LIMB" = "recall_ctrl" ]; then
+        if [ "$LIMB" = "recall_ctrl" ] || [ "$LIMB" = "babi_ctrl" ]; then
             SETS=""
         else
             pm_resolve cortex 38146 >/dev/null || exit 1   # builds the 78.9 SETS
@@ -123,7 +137,8 @@ if not tg or abs(tg[-1] - float(sys.argv[2])) > 1e-6:
 print(f"    lownorm znorm_target {sys.argv[2]} confirmed against its diag")
 CHECK
                     ;;
-                v2capwarm)
+                v2capwarm|babi|babi_age|babi_xb)
+                    [ "$LIMB" = "babi_age" ] && SETS="$SETS --set carry_age_pos=true"
                     # gated_v2 sets the score heads' shape: rebuilt as gated it
                     # would load with 3 unexpected keys and score the old ring.
                     SETS="$SETS --set prefix_memory=gated_v2 --set v2_pairing=$V2_PAIRING"
@@ -243,6 +258,83 @@ if [ "${PROBE_ONLY:-}" = "1" ]; then
         --T "$T" --out_dir "$RES/fact_probe" || RC_ALL=$?
     echo ""
     echo "=== pm_read $LIMB (PROBE_ONLY) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES ==="
+    exit $RC_ALL
+fi
+# [11] babi / [12] babi_ctrl: the Phase 2 gate battery (probe_plan_20261129,
+# read_fix_plan_20261116 Phase 2).  Rows 1-2 come from babilong/ (McNemar on the
+# out-of-window items, raw top-1, babi vs babi_ctrl), 3 and 6 from read_probe/,
+# 4 from babilong_qa3 + longmemeval, 5 from val_nll / mc / depth.
+if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
+    if [ "${GATE_MID:-}" = "1" ]; then
+        [ -n "$IS_BABI" ] || { echo "GATE_MID=1 is for the memory limbs (--array=11,13,14)"; exit 1; }
+        step "read probe at the midpoint (gate row 6)"
+        python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+            --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
+            --T "$T" --read_probe --out_dir "$RES/read_probe_$STOP" || RC_ALL=$?
+        echo "=== pm_read $LIMB (GATE_MID) finished rc=$RC_ALL -> $RES ==="
+        exit $RC_ALL
+    fi
+    EXPECT=""
+    [ -n "$IS_BABI" ] && EXPECT="--expect_memory"
+    step "val NLL pg19"
+    python evals/eval_val_nll.py --model_name "$MODEL" --checkpoint "$CKPT" \
+        --data "$PG19_VAL" $SETS --n_chunks 8 --T "$T" --max_examples 400 \
+        --boot 2000 --dtype float32 $EXPECT --label "pm-$LIMB/pg19" \
+        --out "$RES/val_nll_pg19.json" || RC_ALL=$?
+    mc_suite
+    step "BABILong qa1 qa2 qa3, 1k-32k (8 x 512, T $T)"
+    python evals/eval_babilong.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+        --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+        --tasks qa1 qa2 qa3 --max_examples "$BABILONG_MAX" --seq_len 512 --num_chunks 8 \
+        --T "$T" --score_nll --rank_answers --pmi \
+        --out_dir "$RES/babilong" || RC_ALL=$?
+    step "LongMemEval (all, 8 x 512, T $T)"
+    python evals/eval_longmemeval.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+        --dataset_path data/LongMemEval --max_examples 0 --seq_len 512 --num_chunks 8 \
+        --T "$T" --score_nll --out_dir "$RES/longmemeval" || RC_ALL=$?
+    if [ -n "$IS_BABI" ]; then
+        step "depth tests (202-chunk books)"
+        python evals/diag_chunk1_drift.py --model_name "$MODEL" --checkpoint "$CKPT" \
+            $SETS --data "$PG19_VAL" --T "$T" --parts drift,gates,restart,recency \
+            --drift_chunks 202 --drift_streams 6 --depths 8,16,32,64,128 \
+            --dtype float32 --out_dir "$RES/depth" || RC_ALL=$?
+        step "read probe (R, gate row 3)"
+        python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+            --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
+            --T "$T" --read_probe --out_dir "$RES/read_probe" || RC_ALL=$?
+    fi
+    echo ""
+    echo "=== pm_read $LIMB (gate battery) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES ==="
+    exit $RC_ALL
+fi
+# PHASE0=1: probe_plan_20261129.md Phase 0, eval-only.  P0 = the dissect (R's
+# fact-in-window floor and teleport rows, qa1 qa2 2k-16k), then the fact probe
+# with --read_probe (locate, key geometry, oracle attention, sharpening, the
+# oracle rows; evals/read_probe.py).  The READING line at the end of the
+# read_probe step is provisional: read it against the plan's table.
+#   sbatch --array=10 -t 12:00:00 --export=ALL,RUN_SUFFIX=-long,V2_PAIRING=independent,STOP=44558,PHASE0=1 pace/pm_limb_readout.sbatch
+#   sbatch --array=10 -t 12:00:00 --export=ALL,PHASE0=1 pace/pm_limb_readout.sbatch     (FIFO v2capwarm @40146)
+#   sbatch --array=6  -t 12:00:00 --export=ALL,PHASE0=1 pace/pm_limb_readout.sbatch     (cortex-final: blending ring,
+#        so only R, fact-in-window and sharpening are identifiable; the row/attention conditions skip)
+# ~6-9 h: the read probe roughly doubles the fact probe's ~2-4 h.
+if [ "${PHASE0:-}" = "1" ]; then
+    case "$LIMB" in v2capwarm|ref_cortex) ;; *)
+        echo "PHASE0=1 is for v2capwarm (--array=10) or ref_cortex (--array=6)"; exit 1 ;;
+    esac
+    step "P0 dissect: qa1 qa2 2k-16k (8 x 512, T $T)"
+    python evals/diag_babilong_dissect.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+        --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+        --tasks qa1 qa2 --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 \
+        --num_chunks 8 --T "$T" --out_dir "$RES/dissect" || RC_ALL=$?
+    step "P1-P5 read probe: qa1 2k-16k (8 x 512, T $T)"
+    python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+        --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+        --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
+        --T "$T" --read_probe --out_dir "$RES/read_probe" || RC_ALL=$?
+    echo ""
+    echo "=== pm_read $LIMB (PHASE0) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES ==="
     exit $RC_ALL
 fi
 # CONTENT_ONLY=1 on [10]: just z_content/ + e_content/ on a limb already read

@@ -51,6 +51,12 @@ HOW TO READ (top to bottom; stop at the first that fails)
                                READ failure: the fact is there, unused
   shift > 0                    the channel's content reaches the answer
 
+READ PROBE (--read_probe, probe_plan_20261129.md Phase 0): read recovery R
+  and the conditions that split a READ failure into addressing / interference
+  / use -- the locate test, key geometry, oracle attention, sharpening and the
+  oracle rows.  evals/read_probe.py documents each; results land under
+  "read_probe" in results.json with a provisional reading line.
+
 USAGE
   python evals/diag_fact_probe.py --model_name ckpts/olmo-retrofit-cortex \
       --checkpoint cortex-pm/pm-v2capwarm-long/checkpoint_44558 $SETS \
@@ -78,12 +84,17 @@ sys.path.insert(0, _HERE)
 sys.path.insert(0, os.path.dirname(_HERE))
 
 from model_utils import (  # noqa: E402
-    _unwrap, load_checkpoint, parse_config_overrides, to_num_steps,
+    _unwrap, load_checkpoint, parse_config_overrides, seed_example,
+    to_num_steps,
 )
 from eval_babilong import collect_candidates, load_bucket  # noqa: E402
 from diag_babilong_dissect import (  # noqa: E402
     Ambiguous, _Tee, boot_ci, chain_seed, facts_upto, parse_lengths,
     prepare_item, refuse, run_chain, score_condition, world_answer,
+)
+from read_probe import (  # noqa: E402
+    ORACLE_ROWS, ReadProbe, check_layout, chunk_classes, neutral_pool,
+    oracle_carry, print_summary, summarize,
 )
 
 PROV_COS = 0.999          # a kept row matches its write to fp32 rounding
@@ -230,6 +241,149 @@ def dist_band(d: int) -> str:
     return "1" if d <= 1 else "2-4" if d <= 4 else "5-8" if d <= 8 else "9+"
 
 
+def gold_nll(ranked, gold: str) -> float:
+    return {r["text"].lower(): r["nll_sum"] for r in ranked}[gold.lower()]
+
+
+# ---------------------------------------------------------------------------
+# Read probe (--read_probe): per item, and the first-item vetoes
+# ---------------------------------------------------------------------------
+
+@torch.no_grad()
+def scoring_forward(model, prompt_ids, m_cross, num_steps, example_id):
+    """score_continuation's forward (prefix_write=False: no merge, so the ring
+    pointer cannot move) on the prompt alone, for the capture pass."""
+    seed_example(example_id)
+    device = next(model.parameters()).device
+    pos = torch.arange(prompt_ids.shape[1], device=device).unsqueeze(0)
+    model(input_ids=prompt_ids.to(device), num_steps=num_steps,
+          position_ids=pos, m_cross_in=m_cross, return_m_cross=False,
+          prefix_write=False, prefix_read=True)
+
+
+def read_probe_item(model, tok, probe, it, final, writes, prov, hidden, dual,
+                    cands, num_steps, alphas) -> dict:
+    """Gold NLLs under fact-in-window, oracle attention, sharpening and the
+    oracle rows, plus the capture pass (P1/P4).  `probe` None = a model the
+    attention replica cannot shadow: the row conditions still run."""
+    src = it["src_chunk"]
+
+    def nll(ids, m):
+        return gold_nll(score_condition(model, tok, ids, cands, num_steps, m,
+                                        it["id"]), it["gold"])
+    out = {"nll": {}, "skips": []}
+    if it["fiw_ids"] is not None:
+        out["nll"]["fiw"] = nll(it["fiw_ids"], final)
+        out["fiw_matched"] = bool(it["fiw"].get("length_matched"))
+    chans = ["e", "z"] if dual else ["e"]
+    if not all(prov[ch]["valid"] for ch in chans):
+        out["skips"].append("provenance_invalid")       # a blending buffer
+        return out
+    R = int(final.shape[1])
+    fact = {"E": [r for r, c in enumerate(prov["e"]["chunk"]) if c == src]}
+    if dual:
+        fact["Z"] = [R + r for r, c in enumerate(prov["z"]["chunk"]) if c == src]
+    out["n_fact_rows"] = {k: len(v) for k, v in fact.items()}
+    if not any(fact.values()):
+        out["skips"].append("no_fact_row")
+        return out
+    if probe is not None:
+        probe.fact, probe.rec, probe.capture_A = fact, {}, True
+        try:
+            with probe:
+                scoring_forward(model, it["final_ids"], final, num_steps, it["id"])
+        finally:
+            probe.capture_A = False
+        out["locate"] = probe.rec
+        probe.force_explicit = True
+        try:
+            probe.mode = "oracle"
+            with probe:
+                out["nll"]["oracle_attn"] = nll(it["final_ids"], final)
+            probe.mode = "sharpen"
+            for a in alphas:
+                probe.alpha = a
+                with probe:
+                    out["nll"][f"sharpen_{a:g}"] = nll(it["final_ids"], final)
+        finally:
+            probe.mode, probe.force_explicit, probe.alpha = None, False, 1.0
+    classes = chunk_classes(it["facts"], it["fact_chunks"], src, it["entity"])
+    fin = final[0].detach().float().cpu()
+    channels, counts = [], {}
+    for ch, sl, w in (("e", slice(0, hidden), 0), ("z", slice(hidden, None), 1)):
+        if ch not in chans:
+            continue
+        rows = prov[ch]["chunk"]
+        cls = [classes.get(c, "neutral") for c in rows]
+        counts[ch] = {k: cls.count(k) for k in
+                      ("fact", "conflict", "distract", "neutral")}
+        pool = neutral_pool([wr[w] for wr in writes], rows, classes,
+                            it["n_prime_chunks"])
+        channels.append((sl, cls, pool))
+    out["row_classes"] = counts
+    for name, keep in ORACLE_ROWS.items():
+        m = oracle_carry(fin, channels, keep)
+        if m is None:
+            out["skips"].append(f"{name}:no_neutral_chunk")
+            continue
+        out["nll"][name] = nll(it["final_ids"],
+                               m[None].to(device=final.device, dtype=final.dtype))
+    return out
+
+
+def run_vetoes(model, tok, probe, cortex, it, final, hidden, dual, cands,
+               num_steps) -> dict:
+    """On the first probed item, before any number is kept: the replica is
+    transparent, the explicit P @ V path matches SDPA, alpha 1 and oracle-onto-
+    ALL-rows are no-ops, and the packed E block is the carry's rows in order.
+    Returns the measurements; refuses on any failure."""
+    def nll(m=final):
+        return gold_nll(score_condition(model, tok, it["final_ids"], cands,
+                                        num_steps, m, it["id"]), it["gold"])
+    R = int(final.shape[1])
+    v = {"plain": nll()}
+    with probe:
+        v["replica"] = nll()
+    probe.force_explicit = True
+    try:
+        with probe:
+            v["explicit"] = nll()
+        probe.mode, probe.alpha = "sharpen", 1.0
+        with probe:
+            v["alpha1"] = nll()
+        probe.mode = "oracle"
+        probe.fact = {"E": list(range(R))}
+        if dual:
+            probe.fact["Z"] = list(range(R, 2 * R))
+        with probe:
+            v["oracle_all"] = nll()
+    finally:
+        probe.mode, probe.force_explicit, probe.fact = None, False, {}
+    v["layout"] = check_layout(
+        model, cortex, it["final_ids"], final,
+        lambda ids, m: scoring_forward(model, ids, m, num_steps, it["id"]),
+        hidden, dual)
+    lay, fails = v["layout"], []
+    if abs(v["replica"] - v["plain"]) > 1e-5:
+        fails.append(f"replica moved the gold NLL {v['plain']:.6f} -> {v['replica']:.6f}")
+    if abs(v["explicit"] - v["plain"]) > 1e-3:
+        fails.append(f"explicit P@V path is {v['explicit'] - v['plain']:+.2e} nats off SDPA")
+    for k in ("alpha1", "oracle_all"):
+        if abs(v[k] - v["explicit"]) > 1e-4:
+            fails.append(f"identity edit {k} moved the NLL by {v[k] - v['explicit']:+.2e}")
+    if lay["nE"] != R or (dual and lay["nZ"] != R):
+        fails.append(f"packed nE={lay['nE']} nZ={lay['nZ']} for a {R}-row carry")
+    if lay["min_cos_e"] < PROV_COS:
+        fails.append(f"packed E block is not the carry's rows in order "
+                     f"(min cos {lay['min_cos_e']:.4f})")
+    if fails:
+        refuse("read-probe veto: " + "; ".join(fails))
+    print(f"[read_probe vetoes] plain {v['plain']:.6f} replica {v['replica']:.6f} "
+          f"explicit {v['explicit']:.6f} alpha1 {v['alpha1']:.6f} oracle_all "
+          f"{v['oracle_all']:.6f}; layout {lay}", flush=True)
+    return v
+
+
 # ---------------------------------------------------------------------------
 # Model side
 # ---------------------------------------------------------------------------
@@ -285,6 +439,14 @@ def parse_args(argv=None):
     p.add_argument("--boot", type=int, default=2000)
     p.add_argument("--out_dir", required=True)
     p.add_argument("--allow_key_mismatch", action="store_true")
+    p.add_argument("--read_probe", action="store_true",
+                   help="Phase 0 read probe (evals/read_probe.py): R, locate, "
+                        "key geometry, oracle attention, sharpening, oracle rows")
+    p.add_argument("--alphas", type=float, nargs="+", default=[1.5, 2.0],
+                   help="sharpening factors on the carry logits (P5)")
+    p.add_argument("--read_sites", default=None,
+                   help="comma list of block labels the locate verdict uses "
+                        "(default: every core layer at the last two iterations)")
     return p.parse_args(argv)
 
 
@@ -334,6 +496,13 @@ def main(argv=None) -> int:
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(args.model_name)
     rec = WriteRecorder(buf)
+    probe, vetoes = None, None
+    if args.read_probe:
+        if hasattr(inner, "transformer"):
+            probe = ReadProbe(inner, args.T)
+        else:
+            print("[read_probe] no transformer to shadow: attention conditions "
+                  "(locate, oracle_attn, sharpen) skipped", flush=True)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -404,6 +573,16 @@ def main(argv=None) -> int:
                                   num_steps, final, it["id"])
             none = score_condition(model, tok, it["final_ids"], cands_by_len[L],
                                    num_steps, None, it["id"])
+            rp = None
+            if args.read_probe:
+                fact_seen = any(surv[ch]["n_fact_rows"] for ch in surv)
+                if probe is not None and vetoes is None and fact_seen and \
+                        all(pv["valid"] for pv in prov.values()):
+                    vetoes = run_vetoes(model, tok, probe, cortex, it, final,
+                                        hidden, dual, cands_by_len[L], num_steps)
+                rp = read_probe_item(model, tok, probe, it, final, rec.writes,
+                                     prov, hidden, dual, cands_by_len[L],
+                                     num_steps, args.alphas)
             items.append({
                 "id": it["id"], "task": task, "length": L, "gold": it["gold"],
                 "entity": it["entity"], "y": y, "src": src,
@@ -412,6 +591,7 @@ def main(argv=None) -> int:
                 "rows": int(final.shape[1]), "survival": surv,
                 "own": margins(own, cands_by_len[L], it["gold"]),
                 "nocarry": margins(none, cands_by_len[L], it["gold"]),
+                "own_nll": gold_nll(own, it["gold"]), "read_probe": rp,
                 "_final": final.detach().cpu(), "_final_ids": it["final_ids"]})
             n_ok += 1
         print(f"[{L}] {n_ok} items  ({time.time() - t0:.0f}s)", flush=True)
@@ -436,11 +616,12 @@ def main(argv=None) -> int:
               "picks_donor_own": base["picks_other"]}
         for which in (("e", "z", "both") if dual else ("both",)):
             m_sw = splice(it["_final"], d["_final"], hidden, which).to(device)
-            r = margins(score_condition(model, tok, it["_final_ids"], cands,
-                                        num_steps, m_sw, it["id"]),
-                        cands, it["gold"], ans)
+            ranked = score_condition(model, tok, it["_final_ids"], cands,
+                                     num_steps, m_sw, it["id"])
+            r = margins(ranked, cands, it["gold"], ans)
             sw[which] = {"shift": r["shift"] - base["shift"],
-                         "picks_donor": r["picks_other"]}
+                         "picks_donor": r["picks_other"],
+                         "nll_gold": gold_nll(ranked, it["gold"])}
         it["swap"] = sw
 
     # ---- probes ------------------------------------------------------------
@@ -512,6 +693,17 @@ def main(argv=None) -> int:
            "rooms": rooms, "chance": 1 / n_cls, "n_items": len(items),
            "skipped": skipped, "probes": probes, "survival": survival,
            "read": read, "seconds": time.time() - t0}
+    if args.read_probe:
+        if args.read_sites:
+            sites = args.read_sites.split(",")
+        elif probe is not None:
+            sites = [f"core.{i}@t{t}" for t in (args.T - 2, args.T - 1)
+                     for i in range(probe.n_core)]
+        else:
+            sites = []
+        res["read_probe"] = summarize(items, dist_band, args.boot, args.seed,
+                                      sites)
+        res["read_probe"]["vetoes"] = vetoes
     with open(out_dir / "results.json", "w") as f:
         json.dump(res, f, indent=2)
     with open(out_dir / "items.jsonl", "w", encoding="utf-8") as f:
@@ -540,6 +732,8 @@ def main(argv=None) -> int:
               f"{read[which]['picks_donor']:.3f} (own carry "
               f"{read['picks_donor_own']:.3f})")
     print(f"  skipped: {skipped}")
+    if args.read_probe:
+        print_summary(res["read_probe"])
     print(f"-> {out_dir}  ({time.time() - t0:.0f}s)")
     return 0
 

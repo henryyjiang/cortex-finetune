@@ -141,7 +141,7 @@ def test_lownorm_moves_both_channels_and_is_read_as_itself():
     """A lownorm limb that lost either flag would train (or be scored as) a
     half-rescaled carry under the limb's name."""
     s = open(os.path.join(ROOT, "pace/pm_limbs.sbatch"), encoding="utf-8").read()
-    assert "LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm)" in s
+    assert "LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb)" in s
     assert '[ "$LIMB" = "lownorm" ] && ZNORM_TARGET=$LOWNORM_TARGET' in s
     assert "--cortex.e_read_norm_target $LOWNORM_TARGET" in s
     # the switch must precede the ARM_ARGS line that consumes ZNORM_TARGET
@@ -176,7 +176,7 @@ def test_v2capwarm_trains_all_three_changes_and_its_gate_checks_them():
     on its READ line so they win over the shared ARM_ARGS; the gate must read
     each one back from the measured diagnostics."""
     s = open(os.path.join(ROOT, "pace/pm_limbs.sbatch"), encoding="utf-8").read()
-    line = re.search(r"^\s*v2capwarm\) READ=\"(.*)\" ;;$", s, re.M).group(1)
+    line = re.search(r"^\s*v2capwarm(?:\|[a-z_]+)*\) READ=\"(.*)\" ;;$", s, re.M).group(1)
     assert "V2_PAIRING=${V2_PAIRING:-paired}" in s and 'vals("v2_n_units")' in s
     for flag in ("--cortex.prefix_memory gated_v2", "--cortex.v2_pairing $V2_PAIRING",
                  "--cortex.e_store_norm_target $E_CAP", "--cortex.warm_p $WARM_P",

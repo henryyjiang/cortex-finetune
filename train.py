@@ -412,6 +412,11 @@ class CLISettings:
             # Post-mortem `carrydrop` limb: omit the whole carried read (E and
             # Z columns) on this share of forwards, training only (0 = off).
             carry_dropout=0.0,
+            # probe_plan_20261129 Phase 1 conditional limbs (cortex_graft.py):
+            # carry_age_pos = L1+age (gated_v2 rows at age-bucket positions),
+            # carry_xbatch_frac = L1+contrast (training-only crossbatch swap).
+            carry_age_pos=False,
+            carry_xbatch_frac=0.0,
             # v2 (v2_buffer_handoff.md Part B), all typed for jsonargparse:
             #   v2_pairing           gated_v2 only: 'paired' = one keep/replace
             #                        score per row over E and Z together,
@@ -1320,6 +1325,10 @@ def startup(cfg: CLISettings):
                    # Post-mortem `carrydrop`.  Training-only in effect, but
                    # persists so the checkpoint records what it trained under.
                    "carry_dropout",
+                   # Phase 1 conditional limbs.  carry_age_pos persists HARD:
+                   # rebuilt without it, the read sees every row at position 0
+                   # and the tokens one bucket-count lower than it trained on.
+                   "carry_age_pos", "carry_xbatch_frac",
                    # v2.  v2_pairing persists HARDEST: it sets the score heads'
                    # shapes, so an eval rebuilt at the default cannot load an
                    # `independent` limb.  The rest record the condition.

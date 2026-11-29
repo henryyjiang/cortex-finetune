@@ -21,6 +21,37 @@
 #   sbatch --array=6 pace/pm_limbs.sbatch      [6] lownorm (added 2026-10-29)
 #   sbatch --array=7 pace/pm_limbs.sbatch      [7] carrydrop (added 2026-10-30)
 #   sbatch --array=8 pace/pm_limbs.sbatch      [8] v2capwarm (added 2026-11-02)
+#   sbatch --array=9-10 pace/pm_limbs.sbatch   [9] babi [10] babi_ctrl (added 2026-11-29)
+#   sbatch --array=11 pace/pm_limbs.sbatch     [11] babi_age  (L1+age, only if Phase 0 says ORDER)
+#   sbatch --array=12 pace/pm_limbs.sbatch     [12] babi_xb   (L1+contrast, only if ADDRESSING)
+#   babi_age  = babi + --cortex.carry_age_pos true: carried rows at RoPE position
+#               (4 - age rank), tokens up by 4, so older rows sit further away
+#               (SAM 2's temporal codes; the read-fix plan's L1+age).
+#   babi_xb   = babi + --cortex.carry_xbatch_frac XB_FRAC (0.25): in training,
+#               each carried row is swapped w.p. XB_FRAC for another micro-batch
+#               row's (another document's) -- Focused Transformer's crossbatch
+#               negatives, so the read has to tell its own rows from a stranger's.
+#   Both are read against babi (same branch, pack, seed: losses pair per update)
+#   and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
+#   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
+#
+# babi / babi_ctrl (2026-11-29, probe_plan_20261129.md Phase 1, L1): the
+# BABILong-format recall limb and its matched control, on
+# data/pg19fw50_babi_train_len4096 (bash pace/pm_prep_packs.sh builds it).
+#   babi       branches cortex-pm/pm-v2capwarm-long/checkpoint_44558 (the 48 h
+#              v2 run, not 38,146) with ITS flags: gated_v2 independent, beta
+#              0.25, E cap, warm-up.  2,000 updates, batch 4, LR x0.1 -- the
+#              limb recipe.  Stop step 46558.
+#   babi_ctrl  c-chunked@38146 on the same pack (stop 40146).  It sees only the
+#              question chunk, so it learns the format and answers from the
+#              window: the out-of-window floor the gate reads babi against.
+#   The two branch points differ by v2-long's 6,412 batch-32 updates; the
+#   control never had them.  Disclose it with any result.
+#   Fix 1 of the plan: a QA loss only the carry can pay for (facts outside the
+#   question chunk), so it is also what lifts the capability floor (fact in
+#   window: qa1 top-1 0.23 / 0.20) that keeps every raw BABILong number at
+#   chance.  The conditional limbs (L1+age / +contrast / +sel) branch the
+#   same way once Phase 0 picks one.
 #
 # v2capwarm (2026-11-02, v2_buffer_handoff.md Part B): memory turns harmful
 # from chunk ~27 on 202-chunk books, and deep E rows decode to one input-
@@ -190,10 +221,18 @@ source pace/final_5b_common.sh
 OUT_DIR=${OUT_DIR:-cortex-pm}         # its own wandb project and scratch dir
 final5b_shared
 
-LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm)
+LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb)
 IDX=${SLURM_ARRAY_TASK_ID:-0}
 LIMB=${LIMBS[$IDX]}
-if [ -z "$LIMB" ]; then echo "no limb at index $IDX (use --array=0-8)"; exit 0; fi
+if [ -z "$LIMB" ]; then echo "no limb at index $IDX (use --array=0-12)"; exit 0; fi
+# babi branches the 48 h v2 run, so it is rebuilt with that run's knobs
+# (score-head count = pairing; a mismatch would not load) and its step.
+case "$LIMB" in babi|babi_age|babi_xb) IS_BABI=1 ;; *) IS_BABI="" ;; esac
+XB_FRAC=${XB_FRAC:-0.25}
+if [ -n "$IS_BABI" ]; then
+    PARENT_STEP=${PARENT_STEP:-44558}
+    V2_PAIRING=independent; V2_AGE_PRIOR=0.25
+fi
 
 PARENT_STEP=${PARENT_STEP:-38146}
 CELL_STEPS=${CELL_STEPS:-2000}
@@ -214,10 +253,20 @@ case "$V2_PAIRING" in paired|independent) ;; *) echo "V2_PAIRING must be paired|
 # pace/v2_long.sbatch reuses this file for a wall-limited run: it sets
 # LIMB_SAVE_INTERVAL (resumable every 2 x) and, on later links, RESUME_PATH.
 LIMB_SAVE_INTERVAL=${LIMB_SAVE_INTERVAL:--1}   # not SAVE_INTERVAL: final5b_shared defaults that to 300
+# babi limbs: a resumable checkpoint at exactly +CELL_STEPS/2 for the gate's
+# "not eroding" row (R at 1,000 vs 2,000 updates).  train.py saves resumable at
+# ABSOLUTE steps divisible by 2 x save_interval, so the interval is half the
+# midpoint step (44558+1000 and 38146+1000 are both even).
+if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
+    MID_STEP=$(( PARENT_STEP + CELL_STEPS / 2 ))
+    [ $(( MID_STEP % 2 )) -eq 0 ] || { echo "ERROR: midpoint step $MID_STEP is odd: no save_interval lands on it"; exit 1; }
+    [ "$LIMB_SAVE_INTERVAL" = "-1" ] && LIMB_SAVE_INTERVAL=$(( MID_STEP / 2 ))
+fi
 RESUME_PATH=${RESUME_PATH:-}
 # lownorm moves Z's target too, so ARM_ARGS below carries ONE znorm flag.
 [ "$LIMB" = "lownorm" ] && ZNORM_TARGET=$LOWNORM_TARGET
 RECALL_DATA=${RECALL_DATA:-data/pg19fw50_recall_train_len4096}
+BABI_DATA=${BABI_DATA:-data/pg19fw50_babi_train_len4096}
 DIAG_INTERVAL=${DIAG_INTERVAL:-25}
 
 LR_L=$(python -c "print('%g' % (5e-5 * $LR_SCALE))")
@@ -225,19 +274,21 @@ MUON_L=$(python -c "print('%g' % (1e-3 * $LR_SCALE))")
 MEM_L=$(python -c "print('%g' % (5e-4 * $LR_SCALE))")
 
 case "$LIMB" in
-    recall_ctrl) PARENT_RUN=c-chunked;    MICRO_BS=1 ;;
+    recall_ctrl|babi_ctrl) PARENT_RUN=c-chunked; MICRO_BS=1 ;;
     *)           PARENT_RUN=cortex-final; MICRO_BS=2 ;;
 esac
 case "$LIMB" in
     recall|recall_ctrl) DATA_PATH=$RECALL_DATA ;;
+    babi|babi_ctrl|babi_age|babi_xb) DATA_PATH=$BABI_DATA ;;
     *)                  DATA_PATH=$MIX_DATA ;;
 esac
 BRANCH_PATH="cortex-5b/$PARENT_RUN/checkpoint_$PARENT_STEP"
+[ -n "$IS_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-v2capwarm-long/checkpoint_$PARENT_STEP"
 RUN_NAME=pm-${LIMB}${RUN_SUFFIX:-}
 
 [ -f "$BRANCH_PATH/chkpt.pt" ] || { echo "ERROR: no chkpt.pt under $BRANCH_PATH"; exit 1; }
 [ -d "$DATA_PATH" ] || { echo "ERROR: no such pack: $DATA_PATH"
-    [ "$DATA_PATH" = "$RECALL_DATA" ] && echo "  build it first: bash pace/pm_prep_packs.sh"
+    case "$DATA_PATH" in "$RECALL_DATA"|"$BABI_DATA") echo "  build it first: bash pace/pm_prep_packs.sh" ;; esac
     exit 1; }
 # Branch from the parent on the first link; a later link resumes this run
 # (optimizer, the fresh schedule, data cursor and step all restored).
@@ -263,7 +314,7 @@ fi
 python tools/check_pack.py --data "$DATA_PATH" --steps "$CELL_STEPS" \
     --batch_size "$LIMB_BATCH" || { echo "REFUSING: pack too small"; exit 1; }
 
-if [ "$LIMB" = "recall_ctrl" ]; then
+if [ "$LIMB" = "recall_ctrl" ] || [ "$LIMB" = "babi_ctrl" ]; then
     ARM_ARGS="--cortex.use_memory false"
 else
     # VERBATIM cortex_final_5b.sbatch's ARM_ARGS (tests/test_pm_limbs.py pins
@@ -298,8 +349,12 @@ else
         edrop) READ="--cortex.e_carry_read true  --cortex.latent_carry_read true  --cortex.e_dropout 0.25" ;;
         lownorm) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.e_read_norm_target $LOWNORM_TARGET" ;;
         carrydrop) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.carry_dropout $CARRYDROP_P" ;;
-        v2capwarm) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.prefix_memory gated_v2 --cortex.v2_pairing $V2_PAIRING --cortex.e_store_norm_target $E_CAP --cortex.warm_p $WARM_P --cortex.warm_max_chunks $WARM_MAX --cortex.v2_age_prior $V2_AGE_PRIOR" ;;
+        v2capwarm|babi|babi_age|babi_xb) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.prefix_memory gated_v2 --cortex.v2_pairing $V2_PAIRING --cortex.e_store_norm_target $E_CAP --cortex.warm_p $WARM_P --cortex.warm_max_chunks $WARM_MAX --cortex.v2_age_prior $V2_AGE_PRIOR" ;;
         *)     READ="--cortex.e_carry_read true  --cortex.latent_carry_read true  --cortex.e_dropout 0.0" ;;
+    esac
+    case "$LIMB" in
+        babi_age) READ="$READ --cortex.carry_age_pos true" ;;
+        babi_xb)  READ="$READ --cortex.carry_xbatch_frac $XB_FRAC" ;;
     esac
     ARM_ARGS="$ARM_ARGS $READ"
 fi
@@ -378,12 +433,12 @@ elif [ -n "${WALL_LIMITED:-}" ] && [ -n "$LAST" ]; then
 else
     echo "    *** NO chkpt.pt at checkpoint_$STOP_AT_STEP -- round 2 cannot load this limb"; RC=1
 fi
-[ "$LIMB" = "recall_ctrl" ] && exit $RC
+[ "$LIMB" = "recall_ctrl" ] || [ "$LIMB" = "babi_ctrl" ] && exit $RC
 
 # ===== THE GATE: did this limb run ITS OWN condition? ======================
 # Reads the MEASURED diagnostics, never the flags (the e_carry_read lesson).
 # Every check is j5_joint.sbatch's, re-keyed for these limbs.
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$V2_AGE_PRIOR" "$V2_PAIRING" <<'GATE'
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$V2_AGE_PRIOR" "$V2_PAIRING" "$XB_FRAC" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), float(sys.argv[7]), sys.argv[8]
@@ -465,7 +520,25 @@ if limb == "carrydrop":
 elif cdv and max(cdv) != 0.0:
     fails.append(f"z_carry_dropout {max(cdv)} on limb {limb}, which never drops the carry")
 rr, ws = vals("v2_replace_rate"), vals("warm_share")
-if limb == "v2capwarm":
+ab, xf, xr = vals("z_carry_age_buckets"), vals("z_carry_xbatch_frac"), vals("z_carry_xbatch_rows")
+if limb == "babi_age":
+    if not ab or min(ab) <= 0:
+        fails.append(f"z_carry_age_buckets {sorted(set(ab)) or None}: carry_age_pos never reached the graft")
+    else:
+        notes.append(f"carry_age_pos on: {sorted(set(ab))} age buckets")
+elif ab and max(ab) != 0:
+    fails.append(f"z_carry_age_buckets {max(ab)} on limb {limb}, which keeps position 0")
+if limb == "babi_xb":
+    want_xf = float(sys.argv[9])
+    if not xf or abs(xf[-1] - want_xf) > 1e-6:
+        fails.append(f"z_carry_xbatch_frac {xf[-1:] or None}, expected {want_xf}")
+    elif not xr or sum(xr) == 0:
+        fails.append("carry_xbatch_frac configured but no row was ever swapped")
+    else:
+        notes.append(f"carry_xbatch_frac {want_xf}: rows swapped per forward {sum(xr) / len(xr):.2f}")
+elif xf and max(xf) != 0.0:
+    fails.append(f"z_carry_xbatch_frac {max(xf)} on limb {limb}, which never swaps rows")
+if limb in ("v2capwarm", "babi", "babi_age", "babi_xb"):
     if not rr:
         fails.append("v2_replace_rate absent: the gated_v2 merge never ran")
     else:

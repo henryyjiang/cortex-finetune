@@ -84,4 +84,36 @@ for p in sys.argv[1:3]:
         sys.exit(f"ERROR: frac 1.0 should put a probe on nearly every row; "
                  f"{hit}/{n} means the splice skipped rows (padded rows are skipped)")
 EOF
+
+# BABI   data/pg19fw50_babi_train_len4096   probe_plan_20261129 Phase 1 (pm_limbs
+#        [9] babi / [10] babi_ctrl).  The same first 16,000 mix rows, EVERY row a
+#        generated bAbI qa1/qa2 story (4-12 sentences at random positions over
+#        all 8 chunks, story order kept) with eval_babilong's own prompt and the
+#        answer as the row's last tokens.  qa3 is never generated (held out).
+#        frac 1.0 like the recall pack -- read_fix_plan_20261116 says "25%, the
+#        same fraction as pm-recall", but pm-recall was built at 1.0 (above);
+#        one supervised answer per row is sparse enough.  Seed 76: neither
+#        recall pack's.  num_proc 1 so the per-distance stats line is exact.
+BABI_OUT=data/pg19fw50_babi_train_len4096
+if [ -d "$BABI_OUT" ]; then
+    echo "exists, skipping: $BABI_OUT"
+else
+    python tools/prepare_recall_mix.py --data "$MIX" --tokenizer "$TOK" \
+        --out "$BABI_OUT" --max_rows 16000 --format babi --frac "${BABI_FRAC:-1.0}" \
+        --n_chunks 8 --seed 76
+fi
+python tools/check_pack.py --data "$BABI_OUT" --steps 2000 --batch_size 4
+python - "$BABI_OUT" "$TOK" <<'EOF'
+import sys
+from datasets import load_from_disk
+from transformers import AutoTokenizer
+tok = AutoTokenizer.from_pretrained(sys.argv[2])
+ds = load_from_disk(sys.argv[1])
+n = min(len(ds), 300)
+hit = sum("Question: Where is" in tok.decode(ds[i]["input_ids"][-200:]) for i in range(n))
+print(f"{sys.argv[1]}: {len(ds)} rows, bAbI prompt in {hit}/{n} of the first {n} row tails")
+print("sample tail:", tok.decode(ds[0]["input_ids"][-40:]).encode("ascii", "replace").decode())
+if hit < 0.9 * n:
+    sys.exit(f"ERROR: frac 1.0 should end nearly every row in the prompt; {hit}/{n}")
+EOF
 echo "packs ready."

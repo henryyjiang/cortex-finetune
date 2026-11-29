@@ -1,0 +1,298 @@
+"""evals/read_probe.py (probe_plan_20261129 Phase 0): the attention edits,
+the lift / entropy / key statistics, the rebuilt carries, R and the reading
+table -- CPU, no model -- plus the fact probe's --read_probe path end to end
+on the stub v2 model, and the replica on a tiny real raven (cluster only:
+it skips where the raven base cannot be built)."""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+
+import pytest
+import torch
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+sys.path.insert(0, os.path.join(REPO, "evals"))
+sys.path.insert(0, os.path.join(REPO, "tests"))
+
+import read_probe as rp  # noqa: E402
+from diag_babilong_dissect import Fact  # noqa: E402
+
+
+def _P(H, S, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    s = torch.randn(H, S, S, generator=g)
+    s = s + torch.full((S, S), float("-inf")).triu(1)
+    return torch.softmax(s, -1)
+
+
+# -- edits --------------------------------------------------------------------
+
+def test_redistribute_moves_block_mass_onto_fact_rows_only():
+    nE, L = 6, 5
+    S = nE + L
+    P = _P(2, S)
+    real, blk, fact = (nE, S), (0, nE), [1, 4]
+    Q = rp.redistribute(P, real, blk, fact)
+    assert torch.allclose(Q.sum(-1), torch.ones(2, S), atol=1e-6)
+    assert torch.allclose(Q[..., nE:, :nE].sum(-1), P[..., nE:, :nE].sum(-1), atol=1e-6)
+    assert torch.equal(Q[..., nE:, nE:], P[..., nE:, nE:])          # tokens untouched
+    assert torch.equal(Q[..., :nE, :], P[..., :nE, :])              # carried queries untouched
+    other = [c for c in range(nE) if c not in fact]
+    assert float(Q[..., nE:, other].abs().max()) == 0.0
+    # in proportion to the model's own weights on the fact rows
+    ratio_p = P[..., nE:, 1] / P[..., nE:, 4]
+    ratio_q = Q[..., nE:, 1] / Q[..., nE:, 4]
+    assert torch.allclose(ratio_p, ratio_q, rtol=1e-5)
+
+
+def test_redistribute_onto_every_row_is_the_identity_and_refuses_foreign_columns():
+    P = _P(3, 9)
+    assert torch.allclose(rp.redistribute(P, (4, 9), (0, 4), [0, 1, 2, 3]), P, atol=1e-7)
+    with pytest.raises(ValueError):
+        rp.redistribute(P, (4, 9), (0, 4), [5])
+
+
+def test_scale_carry_scores_touches_real_to_carry_logits_only():
+    s = torch.randn(2, 8, 8)
+    out = rp.scale_carry_scores(s, (3, 8), [(0, 2), (2, 3)], 2.0)
+    assert torch.equal(out[..., 3:, :3], 2.0 * s[..., 3:, :3])
+    out[..., 3:, :3] = s[..., 3:, :3]
+    assert torch.equal(out, s)
+    assert torch.equal(rp.scale_carry_scores(s, (3, 8), [(0, 3)], 1.0), s)
+
+
+# -- statistics -------------------------------------------------------------
+
+def test_lift_is_one_when_uniform_and_n_over_nf_when_all_on_the_facts():
+    H, S, n = 4, 20, 8
+    p = torch.zeros(H, S)
+    p[:, :n] = 0.5 / n
+    p[:, n:] = 0.5 / (S - n)
+    r = rp.fact_lift(p, (0, n), [2, 5])
+    assert r["lift_mw"] == pytest.approx(1.0)
+    assert r["entropy"] == pytest.approx(1.0)
+    assert r["carry_mass"] == pytest.approx(0.5)
+    q = torch.zeros(H, S)
+    q[:, [2, 5]] = 0.2
+    q[:, n:] = 0.6 / (S - n)
+    r = rp.fact_lift(q, (0, n), [2, 5])
+    assert r["lift_mw"] == pytest.approx(n / 2)
+    assert r["lift_head"] == [pytest.approx(n / 2)] * H
+    assert r["entropy"] == pytest.approx(math.log(2) / math.log(n))
+
+
+def test_planted_attention_scores_locates_and_uniform_does_not():
+    """The plan's planted check: attention forced onto known rows must pass
+    LOCATE_LIFT, uniform attention must not."""
+    H, S, n, fact = 8, 40, 16, [3, 7, 11]
+    planted = torch.full((H, S), 0.01)
+    planted[:, fact] = 1.0
+    planted = planted / planted.sum(-1, keepdim=True)
+    uniform = torch.full((H, S), 1.0 / S)
+    assert rp.fact_lift(planted, (0, n), fact)["lift_mw"] >= rp.LOCATE_LIFT
+    assert rp.fact_lift(uniform, (0, n), fact)["lift_mw"] < rp.LOCATE_LIFT
+
+
+def test_key_cos_separates_clustered_from_orthogonal_keys():
+    d = 8
+    k = torch.zeros(2, 6, d)
+    k[:, 0] = k[:, 1] = torch.eye(d)[0]                   # two identical fact keys
+    for j, c in enumerate(range(2, 6)):
+        k[:, c] = torch.eye(d)[j + 1]                     # orthogonal others
+    r = rp.key_cos(k, (0, 6), [0, 1])
+    assert r["ff"] == pytest.approx(1.0)
+    assert r["fo"] == pytest.approx(0.0)
+    assert r["oo"] == pytest.approx(0.0)
+    assert rp.key_cos(k, (0, 6), [0])["ff"] is None       # one fact row: undefined
+
+
+# -- rebuilt carries ----------------------------------------------------------
+
+def _f(person, room):
+    return Fact("move", person, room, 0, 1, f"{person} went to the {room}.")
+
+
+def test_chunk_classes_priority_and_straddle():
+    facts = [_f("Mary", "kitchen"), _f("John", "garden"), _f("Mary", "office"),
+             _f("Daniel", "hallway"), _f("John", "bedroom")]
+    chunks = [(1, 1), (2, 2), (5, 5), (3, 4), (1, 1)]
+    cls = rp.chunk_classes(facts, chunks, src=5, entity="Mary")
+    assert cls == {5: "fact", 1: "conflict", 2: "distract", 3: "distract",
+                   4: "distract"}
+
+
+def test_neutral_pool_prefers_evicted_chunks():
+    w = [torch.full((2, 3), float(c)) for c in range(6)]
+    classes = {1: "fact", 3: "distract"}
+    pool = rp.neutral_pool(w, row_chunks=[0, 0, 1, 1], classes=classes, n_prime=6)
+    assert sorted(set(pool[:, 0].tolist())) == [2.0, 4.0, 5.0]   # 0 is still in the carry
+    pool = rp.neutral_pool(w, row_chunks=[0, 2, 4, 5], classes=classes, n_prime=6)
+    assert sorted(set(pool[:, 0].tolist())) == [0.0, 2.0, 4.0, 5.0]
+    assert rp.neutral_pool(w, [1], {c: "distract" for c in range(6)}, 6) is None
+
+
+def test_oracle_carry_replaces_only_unkept_rows_at_their_own_norm():
+    H = 4
+    g = torch.Generator().manual_seed(0)
+    final = torch.randn(5, 2 * H, generator=g) * 3
+    cls_e = ["fact", "distract", "conflict", "neutral", "fact"]
+    cls_z = ["distract", "fact", "neutral", "neutral", "conflict"]
+    pool = torch.randn(3, H, generator=g)
+    ch = [(slice(0, H), cls_e, pool), (slice(H, None), cls_z, pool)]
+    out = rp.oracle_carry(final, ch, {"fact"})
+    for r, c in enumerate(cls_e):
+        if c in ("fact", "neutral"):
+            assert torch.equal(out[r, :H], final[r, :H])
+        else:
+            assert out[r, :H].norm() == pytest.approx(float(final[r, :H].norm()), rel=1e-5)
+            assert not torch.allclose(out[r, :H], final[r, :H])
+    dis = rp.oracle_carry(final, ch, {"fact", "distract"})
+    assert torch.equal(dis[1, :H], final[1, :H]) and torch.equal(dis[0, H:], final[0, H:])
+    assert not torch.equal(dis[2, :H], final[2, :H])
+    assert rp.oracle_carry(final, [(slice(0, H), cls_e, None)], {"fact"}) is None
+    assert torch.equal(rp.oracle_carry(final, [(slice(0, H), ["fact"] * 5, None)],
+                                       {"fact"}), final)
+
+
+# -- R and the reading --------------------------------------------------------
+
+def test_read_recovery_ratio_of_means_and_refusal():
+    donor, fiw = [5.0, 6.0, 7.0], [3.0, 4.0, 5.0]
+    r = rp.read_recovery(donor, [5.0, 6.0, 7.0], fiw, n_boot=200)
+    assert r["R"] == pytest.approx(0.0)
+    r = rp.read_recovery(donor, [3.0, 4.0, 5.0], fiw, n_boot=200)
+    assert r["R"] == pytest.approx(1.0) and r["ci"][0] == pytest.approx(1.0)
+    r = rp.read_recovery(donor, [4.0, 5.0, 6.0], fiw, n_boot=200)
+    assert r["R"] == pytest.approx(0.5)
+    assert rp.read_recovery([3.0], [3.0], [4.0])["R"] is None    # fiw no better than donor
+
+
+@pytest.mark.parametrize("R,paired,lift,want", [
+    ({"own": 0.1, "oracle_attn": 0.15, "fact_neutral": 0.2}, {}, 3.0, "USE"),
+    ({"own": 0.1, "oracle_attn": 0.6, "fact_neutral": 0.6},
+     {"fact_conflict": {"R": 0.3, "R_neutral": 0.6}}, 1.1, "ORDER"),
+    ({"own": 0.1, "oracle_attn": 0.6, "fact_neutral": 0.4}, {}, 1.1, "ADDRESSING"),
+    ({"own": 0.1, "oracle_attn": 0.2, "fact_neutral": 0.6},
+     {"fact_distract": {"R": 0.2, "R_neutral": 0.6}}, 3.0, "INTERFERENCE"),
+    ({"own": 0.4, "oracle_attn": 0.5, "fact_neutral": 0.5}, {}, 3.0, "UNMATCHED"),
+    ({"own": 0.1, "oracle_attn": None, "fact_neutral": 0.5}, {}, 3.0, "UNDECIDED"),
+])
+def test_phase0_reading_rows(R, paired, lift, want):
+    assert rp.phase0_reading(R, paired, lift).startswith(want)
+
+
+# -- the fact probe with --read_probe, end to end on the stub v2 model --------
+
+def test_fact_probe_read_probe_end_to_end_on_the_stub(tmp_path, monkeypatch, capsys):
+    import diag_fact_probe as F
+    from test_babilong_dissect import FakeTok
+    from test_fact_probe import _StubModel, _stories
+    model, tok = _StubModel(), FakeTok()
+    data = {"1k": _stories(30, 1), "2k": _stories(30, 2)}
+
+    def fake_load(ckpt, name, slots, dtype, device, **k):
+        print(f"[load] overlaid {ckpt}: 0 missing / 0 unexpected keys")
+        return model.to(device), object()
+    monkeypatch.setattr(F, "load_checkpoint", fake_load)
+    monkeypatch.setattr(F, "load_bucket", lambda task, L, p, r: list(data[L]))
+    monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained",
+                        lambda *a, **k: tok)
+    out = tmp_path / "fp"
+    assert F.main(["--model_name", "stub", "--checkpoint", "stub/chkpt.pt",
+                   "--lengths", "1k", "2k", "--max_items", "15", "--folds", "3",
+                   "--boot", "50", "--read_probe", "--out_dir", str(out)]) == 0
+    res = json.loads((out / "results.json").read_text())
+    r = res["read_probe"]
+    assert r["n_items"] > 0
+    assert r["R"]["own"]["all"]["n"] == r["n_items"]
+    assert r["R"]["fact_neutral"]["all"]["n"] > 0
+    assert "oracle_attn" not in r["R"]                 # no transformer: no attention edits
+    assert r["reading"].startswith("UNDECIDED")
+    items = [json.loads(l) for l in (out / "items.jsonl").read_text().splitlines()]
+    probed = [it for it in items if it["read_probe"]
+              and any((it["read_probe"].get("n_fact_rows") or {}).values())]
+    assert probed
+    for it in probed:
+        rc = it["read_probe"]["row_classes"]["e"]
+        assert sum(rc.values()) == _StubModel.KS
+        assert rc["fact"] == it["read_probe"]["n_fact_rows"]["E"]
+    # an item whose fact rows were all evicted gets no row conditions
+    lap = _StubModel.KS // _StubModel.WV
+    far = [it for it in items if it["distance"] > lap]
+    assert far and all("no_fact_row" in it["read_probe"]["skips"] for it in far)
+    assert "READING" in capsys.readouterr().out
+
+
+# -- the replica on a tiny real raven (cluster) -------------------------------
+
+def _tiny_v2():
+    from test_cortex_eval import VOCAB, _build_raven
+    torch.manual_seed(1234)
+    m = _build_raven(use_memory=True, memory_slots=0, accum_vecs=4,
+                     latent_carry=True, eos_token_id=VOCAB - 1,
+                     prefix_memory="gated_v2", v2_pairing="independent",
+                     gate_slots=16, gate_route="ring", gate_init="zero",
+                     gate_fill="grow", prefix_eos_reset=False).eval()
+    return m, VOCAB
+
+
+def test_replica_edits_on_a_tiny_raven():
+    m, vocab = _tiny_v2()
+    T = 2
+    steps = torch.tensor([T, 0])
+    g = torch.Generator().manual_seed(0)
+    st = None
+    with torch.no_grad():
+        for _ in range(5):
+            x = torch.randint(0, vocab - 2, (1, 16), generator=g)
+            st = m(input_ids=x, num_steps=steps, m_cross_in=st,
+                   return_m_cross=True)["m_cross"]
+    R = int(st.shape[1])
+    q = torch.randint(0, vocab - 2, (1, 12), generator=g)
+    pos = torch.arange(12).unsqueeze(0)
+
+    def logits():
+        torch.manual_seed(7)
+        with torch.no_grad():
+            return m(input_ids=q, num_steps=steps, position_ids=pos, m_cross_in=st,
+                     return_m_cross=False, prefix_write=False,
+                     prefix_read=True)["logits"].float()
+    base = logits()
+    probe = rp.ReadProbe(m, T)
+    with probe:
+        assert torch.equal(logits(), base)                 # replica is transparent
+    probe.force_explicit = True
+    with probe:
+        expl = logits()
+    assert torch.allclose(expl, base, atol=1e-4)
+    probe.mode, probe.fact = "oracle", {"E": list(range(R))}
+    with probe:
+        assert torch.allclose(logits(), expl, atol=1e-5)  # onto every row = identity
+    probe.fact = {"E": [0, 1]}
+    with probe:
+        assert not torch.allclose(logits(), expl, atol=1e-5)
+    probe.mode, probe.alpha = "sharpen", 1.0
+    with probe:
+        assert torch.allclose(logits(), expl, atol=1e-5)
+    probe.alpha = 3.0
+    with probe:
+        assert not torch.allclose(logits(), expl, atol=1e-5)
+    probe.mode, probe.force_explicit, probe.capture_A, probe.rec = None, False, True, {}
+    with probe:
+        logits()
+    assert probe.rec and all(0.0 <= v["E"]["carry_mass"] <= 1.0
+                             and 0.0 <= v["E"]["entropy"] <= 1.0 + 1e-9
+                             for v in probe.rec.values())
+    probe.capture_A = False
+
+    def fwd(ids, mc):
+        with torch.no_grad():
+            m(input_ids=ids, num_steps=steps, position_ids=pos, m_cross_in=mc,
+              return_m_cross=False, prefix_write=False, prefix_read=True)
+    lay = rp.check_layout(m, m.cortex, q, st, fwd, int(m.cortex.prefix.hidden_size),
+                          dual=False)
+    assert lay["nE"] == R and lay["min_cos_e"] > 0.999

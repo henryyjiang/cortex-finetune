@@ -351,6 +351,9 @@ def latent_runtime(cortex) -> dict:
         "e_dropped": int(getattr(cortex, "_e_dropped", 0)),
         "carry_dropout": float(getattr(cortex, "carry_dropout", 0.0)),
         "carry_dropped": int(getattr(cortex, "_carry_dropped", 0)),
+        "carry_age_buckets": int(getattr(cortex, "_age_buckets", 0)),
+        "carry_xbatch_frac": float(getattr(cortex, "carry_xbatch_frac", 0.0)),
+        "carry_xbatch_rows": int(getattr(cortex, "_xbatch_rows", 0)),
         # THE Z-ONLY ARM, recorded for the reason znorm_target is recorded below:
         # it is a CONFIG FLAG and not a stored parameter, so a read-out rebuilt
         # with E on would splice real E rows into an arm that never trained with

@@ -520,6 +520,25 @@ class CortexMemory(nn.Module):
         self.z_store_norm_target = float(
             getattr(config, "z_store_norm_target", 0.0) or 0.0)
         self.carry_dropout = float(getattr(config, "carry_dropout", 0.0) or 0.0)
+        # probe_plan_20261129 Phase 1 conditional limbs, both READ-side:
+        #   carry_age_pos      L1+age.  gated_v2 keeps each slot class oldest
+        #                      first (row r = pW + j has age rank L - p), so a
+        #                      carried row's age is its index: put it at RoPE
+        #                      position (buckets - age) and shift the real tokens
+        #                      up by `buckets` (= n_slots / n_vec), so an older
+        #                      row sits at a larger offset -- the base's own
+        #                      recency prior, which position 0 takes away.
+        #   carry_xbatch_frac  L1+contrast (Focused Transformer's crossbatch).
+        #                      Training only: each carried row is swapped, with
+        #                      this probability, for the same row of ANOTHER
+        #                      micro-batch row (another document), so the read
+        #                      must tell its own rows from a stranger's.  The
+        #                      merge still sees the real carry.
+        self.carry_age_pos = bool(getattr(config, "carry_age_pos", False))
+        self.carry_xbatch_frac = float(
+            getattr(config, "carry_xbatch_frac", 0.0) or 0.0)
+        self._age_buckets = 0
+        self._xbatch_rows = 0
         # No `or True`: that would turn an explicit False into True (the trap
         # latent_tok_pool's `or 4` already sprang once, a few lines up).
         _ecr = getattr(config, "e_carry_read", True)
@@ -778,6 +797,17 @@ class CortexMemory(nn.Module):
         if self.carry_dropout > 0 and not pmode:
             raise ValueError(
                 "cortex.carry_dropout omits the carried columns of the prefix "
+                "splice; without --cortex.prefix_memory there are none.")
+        if self.carry_age_pos and pmode != "gated_v2":
+            raise ValueError(
+                "cortex.carry_age_pos reads a row's age off its index, which only "
+                "gated_v2 keeps in age order (the gated ring blends and wraps).")
+        if not 0.0 <= self.carry_xbatch_frac < 1.0:
+            raise ValueError(f"cortex.carry_xbatch_frac must be in [0, 1); got "
+                             f"{self.carry_xbatch_frac}")
+        if self.carry_xbatch_frac > 0 and not pmode:
+            raise ValueError(
+                "cortex.carry_xbatch_frac swaps carried rows of the prefix "
                 "splice; without --cortex.prefix_memory there are none.")
         if self.carry_dropout > 0 and self.e_dropout > 0:
             raise ValueError(
@@ -1150,6 +1180,20 @@ class CortexMemory(nn.Module):
                     and float(torch.rand((), device=input_embeds.device))
                     < self.carry_dropout):
                 state, self._carry_dropped = None, 1
+            # CROSSBATCH (carry_xbatch_frac, L1+contrast): the READ sees some
+            # rows of another micro-batch row; `state` is this function's local,
+            # so the merge below (self._carried_state()) keeps the real carry.
+            self._xbatch_rows = 0
+            if (state is not None and state.shape[1] > 0 and self.training
+                    and self.carry_xbatch_frac > 0):
+                if state.shape[0] < 2:
+                    raise ValueError(
+                        "cortex.carry_xbatch_frac needs micro_batch_size >= 2: "
+                        "the swapped-in rows come from another micro-batch row")
+                swap = torch.rand(state.shape[0], state.shape[1], 1,
+                                  device=state.device) < self.carry_xbatch_frac
+                state = torch.where(swap, state.roll(1, dims=0), state)
+                self._xbatch_rows = int(swap.sum())
             if state is not None and state.shape[1] > 0:
                 state = state.to(device=input_embeds.device, dtype=input_embeds.dtype)
                 # ONLY THE E HALF ENTERS HERE.  Until J4 the Z half was
@@ -1284,7 +1328,14 @@ class CortexMemory(nn.Module):
             parts.append(slots)
             n_sum = slots.shape[1]
 
-        pos = position_ids[:, :S] + 1
+        # carry_age_pos: tokens move up by `shift` on EVERY forward with prefix
+        # memory (spliced or not, cached or not), so a cached decode step still
+        # continues the prefill's numbering; token-token offsets are unchanged.
+        shift = 0
+        if self.carry_age_pos:
+            shift = int(self.prefix.n_slots) // int(self.prefix.n_vec)
+            self._age_buckets = shift
+        pos = position_ids[:, :S] + 1 + shift
         if n_sum and pos.shape[1] > 0:
             # Continue the chunk's numbering, so every summary->token offset is
             # positive.  Unconditional since 2026-09-15 — prefix_pos is asserted
@@ -1304,8 +1355,19 @@ class CortexMemory(nn.Module):
         # them with.  (A distinct position band for Z is a live alternative and
         # an unmeasured one, exactly as the carry's lack of recency order is
         # for E; j4_prereg.md S2 records the choice.)
-        pos = torch.cat([pos.new_zeros(pos.shape[0], n_pre + n_z), pos, sum_pos],
-                        dim=1)
+        carry_pos = pos.new_zeros(pos.shape[0], n_pre + n_z)
+        if shift and n_pre:
+            W = int(self.prefix.n_vec)
+            if n_pre % W:
+                raise ValueError(f"carry_age_pos: {n_pre} carried rows is not a "
+                                 f"whole number of {W}-row writes")
+            # rank p = r // W, oldest first -> age L - p in 1..L -> position
+            # shift - age: the newest write sits next to the tokens
+            age = n_pre // W - torch.arange(n_pre, device=pos.device) // W
+            cp = (shift - age.clamp(max=shift)).to(pos.dtype)
+            carry_pos = torch.cat([cp] * (2 if n_z else 1))[None].expand(
+                pos.shape[0], -1)
+        pos = torch.cat([carry_pos, pos, sum_pos], dim=1)
         packed = parts[0] if len(parts) == 1 else torch.cat(parts, dim=1)
         # The Z read and the Z write both address the packed layout by column,
         # and iterate_forward does not receive it -- so record it here, in the

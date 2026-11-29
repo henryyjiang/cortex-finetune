@@ -87,6 +87,113 @@ def splice_facts_probe(ids, placements, probe_ids):
     return new[: row_len - len(probe_ids)] + list(probe_ids)
 
 
+# ---------------------------------------------------------------------------
+# --format babi: BABILong-format recall (probe_plan_20261129 Phase 1, limb L1)
+# ---------------------------------------------------------------------------
+# bAbI qa1 / qa2 stories in the eval's own world -- the vocabulary and the
+# replay rule are evals/diag_babilong_dissect.py's, tabulated from
+# babilong-1k-samples -- spliced as sentences into PG-19 training rows, with
+# eval_babilong's own prompt (instruction + demos + "Question: ... Answer:")
+# and the answer as the row's last tokens.  So both arms of L1 learn exactly
+# the format they are scored on, and a pass is "task-trained memory" (the
+# RMT/BABILong protocol).  Stories are GENERATED, not taken from bAbI train:
+# no download, and a generated story cannot be a test story.  qa3 is never
+# generated: it is the held-out transfer task.
+
+def _babi_vocab():
+    import os
+    import sys
+    ev = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                      "evals")
+    if ev not in sys.path:
+        sys.path.insert(0, ev)
+    import diag_babilong_dissect as D
+    from eval_babilong import build_suffix
+    return D, build_suffix
+
+
+def babi_story(rng: random.Random, task: str, n_facts: int):
+    """-> (sentences, question, answer, support index).  Re-parsed with the
+    dissect's regex and replayed with its rule before it is returned: a story
+    the eval would read differently is a bug here, not a training row."""
+    D, _ = _babi_vocab()
+    for _ in range(100):
+        people = rng.sample(list(D.NAMES), rng.randint(2, len(D.NAMES)))
+        at, held_by, dropped_at, sents = {}, {}, {}, []
+        for _ in range(n_facts):
+            p = rng.choice(people)
+            takeable = [o for o in D.OBJECTS if o not in held_by
+                        and dropped_at.get(o, at.get(p)) == at.get(p)]
+            mine = [o for o, h in held_by.items() if h == p]
+            r = rng.random()
+            if task == "qa2" and p in at and takeable and r < 0.35:
+                o = rng.choice(takeable)
+                held_by[o] = p
+                dropped_at.pop(o, None)
+                there = " there" if rng.random() < 0.5 else ""
+                sents.append(f"{p} {rng.choice(D.TAKE_VERBS)} the {o}{there}.")
+            elif task == "qa2" and mine and r < 0.5:
+                o = rng.choice(mine)
+                del held_by[o]
+                dropped_at[o] = at[p]
+                sents.append(f"{p} {rng.choice(D.DROP_VERBS)} the {o}.")
+            else:
+                at[p] = rng.choice(D.LOCATIONS)
+                sents.append(f"{p} {rng.choice(D.MOVE_VERBS)} the {at[p]}.")
+        facts = D.parse_facts(" ".join(sents))
+        if len(facts) != len(sents):
+            raise AssertionError(f"dissect parsed {len(facts)} of {len(sents)}: {sents}")
+        if task == "qa1":
+            ents = sorted({f.person for f in facts if f.kind == "move"})
+            question_of = lambda e: f"Where is {e}?"  # noqa: E731
+        else:
+            ents = sorted({f.target for f in facts if f.kind != "move"})
+            question_of = lambda e: f"Where is the {e}?"  # noqa: E731
+        ok = []
+        for e in ents:
+            ans, sup = D.world_answer(task, facts, e)
+            if ans is not None:
+                ok.append((e, ans, sup))
+        if not ok:
+            continue
+        e, ans, sup = rng.choice(ok)
+        q = question_of(e)
+        assert D.parse_question(task, q) == e
+        return sents, q, ans, max(sup)
+    raise RuntimeError(f"no answerable {task} story in 100 draws at {n_facts} facts")
+
+
+def babi_row(ids, rng: random.Random, tok, n_chunks: int, margin: int,
+             min_facts: int, max_facts: int):
+    """One augmented row (length preserved) -> (new_ids, meta).  Facts go at
+    random token positions over EVERY chunk, story order = position order,
+    clear of chunk edges by `margin`; the eval prompt + answer overwrite the
+    row's tail, so the question sits at the end of the last chunk exactly as
+    split_context puts it.  meta['distance'] is the support fact's chunk
+    distance from the last chunk (0 = the answer is in the window)."""
+    _, build_suffix = _babi_vocab()
+    row_len = len(ids)
+    chunk_len = (row_len - 1) // n_chunks
+    task = rng.choice(("qa1", "qa2"))
+    sents, q, ans, sup = babi_story(rng, task, rng.randint(min_facts, max_facts))
+    probe = tok(build_suffix(task, q) + " " + ans,
+                add_special_tokens=False).input_ids
+    facts = [tok(" " + s, add_special_tokens=False).input_ids for s in sents]
+    total = sum(len(f) for f in facts)
+    end = row_len - len(probe) - total - margin        # every fact clears the probe
+    slots = [p for c in range(n_chunks)
+             for p in range(c * chunk_len + margin, (c + 1) * chunk_len - margin)
+             if p < end]
+    if len(slots) < len(facts):
+        raise ValueError("row too short for this story + prompt")
+    pos = sorted(rng.sample(slots, len(facts)))
+    new = splice_facts_probe(ids, list(zip(pos, facts)), probe)
+    shift = sum(len(f) for f in facts[:sup])
+    sup_chunk = min((pos[sup] + shift) // chunk_len, n_chunks - 1)
+    return new, {"task": task, "answer": ans, "n_facts": len(facts),
+                 "distance": n_chunks - 1 - sup_chunk}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -114,6 +221,13 @@ def main() -> int:
                          "2,000-update limb at batch 4 reads 8,000 rows, and "
                          "mapping the whole 940k-row mix pack for that costs "
                          "an hour of login node for nothing")
+    ap.add_argument("--format",    choices=("recall", "babi"), default="recall",
+                    help="recall = code-word facts (the default, unchanged); "
+                         "babi = generated bAbI qa1/qa2 stories in the "
+                         "BABILong eval's prompt (facts over EVERY chunk; "
+                         "--n_facts/--fact_chunks unused)")
+    ap.add_argument("--babi_facts", default="4,12",
+                    help="min,max story sentences per babi row")
     args = ap.parse_args()
 
     from datasets import load_from_disk
@@ -173,9 +287,31 @@ def main() -> int:
             return {"input_ids": new_ids, "attention_mask": [1] * row_len}
         return {"input_ids": new_ids}
 
+    lo_f, hi_f = (int(v) for v in args.babi_facts.split(","))
+
+    def augment_babi(row, idx):
+        rng = random.Random(args.seed * 1_000_003 + idx)  # per-row, order-stable
+        ids = row["input_ids"]
+        mask = row.get("attention_mask") or [1] * len(ids)
+        if mask[-1] != 1:
+            stats["not_full"] += 1
+            return row
+        if rng.random() >= args.frac:
+            stats["plain"] += 1
+            return row
+        new_ids, meta = babi_row(ids, rng, tok, args.n_chunks, args.margin,
+                                 lo_f, hi_f)
+        stats["augmented"] += 1
+        d = f"{meta['task']}_d{min(meta['distance'], 7)}"
+        stats[d] = stats.get(d, 0) + 1
+        if has_mask:
+            return {"input_ids": new_ids, "attention_mask": [1] * row_len}
+        return {"input_ids": new_ids}
+
     # num_proc=1 by default: the stats dict and rng-by-idx stay exact; the map
     # is tokenizer-bound but cheap (facts/probes are ~20 tokens each).
-    out = ds.map(augment, with_indices=True, num_proc=args.num_proc)
+    out = ds.map(augment_babi if args.format == "babi" else augment,
+                 with_indices=True, num_proc=args.num_proc)
     out.save_to_disk(args.out)
     print(f"saved {len(out)} rows -> {args.out}")
     print(f"stats: {stats}")
@@ -183,7 +319,7 @@ def main() -> int:
     # show one augmented row (ASCII-safe for the cp1252 Windows console)
     for i in range(min(len(out), 2000)):
         text = tok.decode(out[i]["input_ids"][-64:])
-        if "code word" in text:
+        if "code word" in text or "Question: Where is" in text:
             print("sample probe tail:",
                   text[-200:].encode("ascii", "replace").decode())
             break
