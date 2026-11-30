@@ -222,21 +222,26 @@ def key_cos(k: torch.Tensor, block: tuple, fact_cols: list) -> dict:
             "all": mean(torch.ones(n, n, dtype=torch.bool))}
 
 
-def read_recovery(donor, x, fiw, n_boot: int = 2000, seed: int = 0) -> dict:
+def read_recovery(donor, x, fiw, n_boot: int = 2000, seed: int = 0,
+                  donor_x=None) -> dict:
     """R = [mean(donor) - mean(x)] / [mean(donor) - mean(fiw)] over items,
     bootstrap 95% CI.  None when the denominator is <= 0 (the fact in the
-    window does not beat the donor: nothing to recover)."""
+    window does not beat the donor: nothing to recover).  donor_x: the donor
+    under x's own edit, replacing donor in the NUMERATOR only, so an edit that
+    moves every carry alike cancels (the P5 control)."""
     n = len(x)
-    if n == 0 or not (len(donor) == len(fiw) == n):
+    if n == 0 or not (len(donor) == len(fiw) == n) or \
+            (donor_x is not None and len(donor_x) != n):
         return {"n": n, "R": None, "ci": (None, None)}
     d, xx, f = (torch.tensor(v, dtype=torch.float64) for v in (donor, x, fiw))
+    dx = d if donor_x is None else torch.tensor(donor_x, dtype=torch.float64)
     den = float(d.mean() - f.mean())
-    r = None if den <= 0 else float(d.mean() - xx.mean()) / den
+    r = None if den <= 0 else float(dx.mean() - xx.mean()) / den
     g = torch.Generator().manual_seed(seed)
     ix = torch.randint(n, (n_boot, n), generator=g)
-    dm, xm, fm = d[ix].mean(1), xx[ix].mean(1), f[ix].mean(1)
+    dm, xm, fm, dxm = d[ix].mean(1), xx[ix].mean(1), f[ix].mean(1), dx[ix].mean(1)
     ok = (dm - fm) > 0
-    boots = ((dm - xm)[ok] / (dm - fm)[ok]).sort().values
+    boots = ((dxm - xm)[ok] / (dm - fm)[ok]).sort().values
     ci = (float(boots[int(0.025 * len(boots))]),
           float(boots[int(0.975 * len(boots)) - 1])) if len(boots) >= 20 \
         else (None, None)
@@ -276,6 +281,58 @@ def phase0_reading(R: dict, paired: dict, locate_lift: Optional[float]) -> str:
 # ---------------------------------------------------------------------------
 # Aggregation over the fact probe's items
 # ---------------------------------------------------------------------------
+
+def sharpen_control(items, band_of, n_boot: int, seed: int) -> dict:
+    """P5 with the donor sharpened too.  Per alpha: R_ctl = [donor_sharp -
+    own_sharp] / [donor - fiw] next to R(own) on the same items (equal = the
+    gain moves any carry alike, i.e. not the fact), the generic shift
+    donor_sharp - donor, top-1 own plain -> sharp, and how often the
+    sharpened donor carry flips the answer to the donor's room."""
+    out = {}
+    alphas = sorted({a for it in items
+                     for a in ((it.get("read_probe") or {}).get("sharpen_cands") or {})},
+                    key=float)
+    for a in alphas:
+        sel = [it for it in items if it.get("swap")
+               and "donor" in ((it["read_probe"].get("sharpen_cands") or {}).get(a) or {})]
+        if not sel:
+            continue
+
+        def rows(s):
+            c = [it["read_probe"]["sharpen_cands"][a] for it in s]
+            g = [it["gold"].lower() for it in s]
+            return {"donor": [it["swap"]["both"]["nll_gold"] for it in s],
+                    "fiw": [it["read_probe"]["nll"]["fiw"] for it in s],
+                    "own": [it["own_nll"] for it in s],
+                    "own_s": [ci["own"][gi] for ci, gi in zip(c, g)],
+                    "donor_s": [ci["donor"][gi] for ci, gi in zip(c, g)]}
+        rec = {"n": len(sel), "bands": {}}
+        for band in ("all",) + BANDS:
+            s = sel if band == "all" else [it for it in sel if band_of(it["distance"]) == band]
+            if not s:
+                continue
+            v = rows(s)
+            rec["bands"][band] = {
+                "R_own": read_recovery(v["donor"], v["own"], v["fiw"], n_boot, seed),
+                "R_ctl": read_recovery(v["donor"], v["own_s"], v["fiw"], n_boot, seed,
+                                       donor_x=v["donor_s"])}
+        v = rows(sel)
+        top = lambda d: min(d, key=d.get)  # noqa: E731
+        rec["generic_shift"] = _mean([s - p for s, p in zip(v["donor_s"], v["donor"])])
+        rec["top1_own"] = _mean([float(it["own"]["top1"]) for it in sel])
+        rec["top1_sharp"] = _mean([float(top(it["read_probe"]["sharpen_cands"][a]["own"])
+                                         == it["gold"].lower()) for it in sel])
+        rec["picks_donor"] = _mean([float(it["swap"]["both"]["picks_donor"]) for it in sel])
+        rec["picks_donor_sharp"] = _mean([float(
+            top(it["read_probe"]["sharpen_cands"][a]["donor"])
+            == it["swap"]["donor_room"].lower()) for it in sel])
+        ro, rc = rec["bands"]["all"]["R_own"]["R"], rec["bands"]["all"]["R_ctl"]["R"]
+        rec["verdict"] = ("n/a" if ro is None or rc is None else
+                          "CONTENT: sharpening widens own-vs-donor" if rc - ro >= R_JUMP
+                          else "GENERIC: sharpening moves the donor alike")
+        out[a] = rec
+    return out
+
 
 def _mean(v):
     v = [x for x in v if x is not None]
@@ -365,6 +422,7 @@ def summarize(items, band_of, n_boot: int, seed: int, read_sites: list) -> dict:
             "read_sites": read_sites, "site_lift": site_lift,
             "reading": phase0_reading({c: R[c]["all"]["R"] for c in R},
                                       paired, locate_lift),
+            "sharpen_control": sharpen_control(base, band_of, n_boot, seed),
             "thresholds": {"LOCATE_LIFT": LOCATE_LIFT, "R_LOW": R_LOW,
                            "R_JUMP": R_JUMP, "NEUTRAL_GAP": NEUTRAL_GAP,
                            "CONFLICT_DROP": CONFLICT_DROP}}
@@ -400,6 +458,14 @@ def print_summary(rp: dict) -> None:
                        for k in ("key_ff", "key_fo", "key_oo"))
             + f" best head {v['best_head']} ({v['best_head_lift']:.2f})"
             for ch, v in sorted(loc[lab].items())))
+    for a, s in (rp.get("sharpen_control") or {}).items():
+        print(f"  P5 control x{a} (donor sharpened too; R_ctl = [donor_sharp - "
+              f"own_sharp] / [donor - fiw]), n={s['n']}:")
+        print("    " + "   ".join(f"{b}: R_own {cell(v['R_own'])} R_ctl {cell(v['R_ctl'])}"
+                                  for b, v in s["bands"].items()))
+        print(f"    generic shift {s['generic_shift']:+.3f} nats; top-1 "
+              f"{s['top1_own']:.3f} -> {s['top1_sharp']:.3f}; picks donor "
+              f"{s['picks_donor']:.3f} -> {s['picks_donor_sharp']:.3f}; {s['verdict']}")
     print(f"  read-site lift {rp['site_lift']} over {len(rp['read_sites'])} sites")
     print(f"  skips: {rp['skips']}")
     print(f"  READING (provisional, plan thresholds {rp['thresholds']}):")

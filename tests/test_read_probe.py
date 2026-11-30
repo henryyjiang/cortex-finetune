@@ -169,6 +169,40 @@ def test_read_recovery_ratio_of_means_and_refusal():
     r = rp.read_recovery(donor, [4.0, 5.0, 6.0], fiw, n_boot=200)
     assert r["R"] == pytest.approx(0.5)
     assert rp.read_recovery([3.0], [3.0], [4.0])["R"] is None    # fiw no better than donor
+    # donor_x replaces the donor in the numerator only
+    r = rp.read_recovery(donor, [4.0, 5.0, 6.0], fiw, n_boot=200, donor_x=[4.0, 5.0, 6.0])
+    assert r["R"] == pytest.approx(0.0) and r["denominator"] == pytest.approx(2.0)
+
+
+def _sc_item(own_s, donor_s, k=0.0, own_cands_other=9.0):
+    return {"gold": "Kitchen", "distance": 1, "own_nll": 5.0 + k, "own": {"top1": False},
+            "swap": {"donor_room": "garden",
+                     "both": {"nll_gold": 6.0 + k, "picks_donor": False}},
+            "read_probe": {"nll": {"fiw": 4.0 + k}, "sharpen_cands": {"1.5": {
+                "own": {"kitchen": own_s + k, "garden": own_cands_other},
+                "donor": {"kitchen": donor_s + k, "garden": 0.5}}}}}
+
+
+def test_sharpen_control_cancels_a_generic_shift_and_keeps_a_specific_one():
+    band = lambda d: "1"  # noqa: E731
+    ks = [0.0, 0.1, -0.1, 0.2]
+    # x1.5 lowers own AND donor gold NLL by 1 nat: R_ctl = R_own = 0.5
+    s = rp.sharpen_control([_sc_item(4.0, 5.0, k) for k in ks], band, 100, 0)["1.5"]
+    b = s["bands"]["all"]
+    assert b["R_own"]["R"] == pytest.approx(0.5) and b["R_ctl"]["R"] == pytest.approx(0.5)
+    assert s["generic_shift"] == pytest.approx(-1.0) and s["verdict"].startswith("GENERIC")
+    assert s["top1_own"] == 0.0 and s["top1_sharp"] == 1.0
+    assert s["picks_donor"] == 0.0 and s["picks_donor_sharp"] == 1.0
+    assert set(s["bands"]) == {"all", "1"}
+    # only own moves: the gain is the fact's, R_ctl = 1.0
+    s = rp.sharpen_control([_sc_item(4.0, 6.0, k) for k in ks], band, 100, 0)["1.5"]
+    assert s["bands"]["all"]["R_ctl"]["R"] == pytest.approx(1.0)
+    assert s["verdict"].startswith("CONTENT")
+    # an item without the donor pass (no swap donor) is left out; none at all -> {}
+    half = _sc_item(4.0, 5.0)
+    del half["read_probe"]["sharpen_cands"]["1.5"]["donor"]
+    assert rp.sharpen_control([half], band, 100, 0) == {}
+    assert rp.sharpen_control([{"read_probe": {"nll": {}}}], band, 100, 0) == {}
 
 
 @pytest.mark.parametrize("R,paired,lift,want", [

@@ -241,8 +241,12 @@ def dist_band(d: int) -> str:
     return "1" if d <= 1 else "2-4" if d <= 4 else "5-8" if d <= 8 else "9+"
 
 
+def cand_nll(ranked) -> dict:
+    return {r["text"].lower(): r["nll_sum"] for r in ranked}
+
+
 def gold_nll(ranked, gold: str) -> float:
-    return {r["text"].lower(): r["nll_sum"] for r in ranked}[gold.lower()]
+    return cand_nll(ranked)[gold.lower()]
 
 
 # ---------------------------------------------------------------------------
@@ -301,10 +305,16 @@ def read_probe_item(model, tok, probe, it, final, writes, prov, hidden, dual,
             with probe:
                 out["nll"]["oracle_attn"] = nll(it["final_ids"], final)
             probe.mode = "sharpen"
+            out["sharpen_cands"] = {}
             for a in alphas:
                 probe.alpha = a
                 with probe:
-                    out["nll"][f"sharpen_{a:g}"] = nll(it["final_ids"], final)
+                    ranked = score_condition(model, tok, it["final_ids"], cands,
+                                             num_steps, final, it["id"])
+                out["nll"][f"sharpen_{a:g}"] = gold_nll(ranked, it["gold"])
+                # every candidate, so the swap pass can read top-1 and the
+                # sharpened donor's pull (P5 control)
+                out["sharpen_cands"][f"{a:g}"] = {"own": cand_nll(ranked)}
         finally:
             probe.mode, probe.force_explicit, probe.alpha = None, False, 1.0
     classes = chunk_classes(it["facts"], it["fact_chunks"], src, it["entity"])
@@ -623,6 +633,18 @@ def main(argv=None) -> int:
                          "picks_donor": r["picks_other"],
                          "nll_gold": gold_nll(ranked, it["gold"])}
         it["swap"] = sw
+        # P5 control: the donor carry under the SAME sharpening, so R can
+        # subtract whatever x alpha does to any carry (read_probe.sharpen_control)
+        sc = (it["read_probe"] or {}).get("sharpen_cands") if probe is not None else None
+        for a, rec_a in (sc or {}).items():
+            probe.mode, probe.force_explicit, probe.alpha = "sharpen", True, float(a)
+            try:
+                with probe:
+                    ranked = score_condition(model, tok, it["_final_ids"], cands,
+                                             num_steps, d["_final"].to(device), it["id"])
+            finally:
+                probe.mode, probe.force_explicit, probe.alpha = None, False, 1.0
+            rec_a["donor"] = cand_nll(ranked)
 
     # ---- probes ------------------------------------------------------------
     y_all = [it["y"] for it in items]

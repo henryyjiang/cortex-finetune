@@ -319,20 +319,28 @@ fi
 #   sbatch --array=6  -t 12:00:00 --export=ALL,PHASE0=1 pace/pm_limb_readout.sbatch     (cortex-final: blending ring,
 #        so only R, fact-in-window and sharpening are identifiable; the row/attention conditions skip)
 # ~6-9 h: the read probe roughly doubles the fact probe's ~2-4 h.
+# P5CTL=1 (2026-11-30): the read probe ALONE, into read_probe_p5ctl/, for the
+# sharpened-donor control (read_probe.sharpen_control) that the first Phase 0
+# runs lacked; the committed dissect/ and read_probe/ stay as they are.  ~3 h.
 if [ "${PHASE0:-}" = "1" ]; then
     case "$LIMB" in v2capwarm|ref_cortex) ;; *)
         echo "PHASE0=1 is for v2capwarm (--array=10) or ref_cortex (--array=6)"; exit 1 ;;
     esac
-    step "P0 dissect: qa1 qa2 2k-16k (8 x 512, T $T)"
-    python evals/diag_babilong_dissect.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
-        --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
-        --tasks qa1 qa2 --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 \
-        --num_chunks 8 --T "$T" --out_dir "$RES/dissect" || RC_ALL=$?
+    RP_DIR="$RES/read_probe"
+    if [ "${P5CTL:-}" = "1" ]; then
+        RP_DIR="$RES/read_probe_p5ctl"
+    else
+        step "P0 dissect: qa1 qa2 2k-16k (8 x 512, T $T)"
+        python evals/diag_babilong_dissect.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+            --tasks qa1 qa2 --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 \
+            --num_chunks 8 --T "$T" --out_dir "$RES/dissect" || RC_ALL=$?
+    fi
     step "P1-P5 read probe: qa1 2k-16k (8 x 512, T $T)"
     python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
         --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
         --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
-        --T "$T" --read_probe --out_dir "$RES/read_probe" || RC_ALL=$?
+        --T "$T" --read_probe --out_dir "$RP_DIR" || RC_ALL=$?
     echo ""
     echo "=== pm_read $LIMB (PHASE0) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES ==="
     exit $RC_ALL
