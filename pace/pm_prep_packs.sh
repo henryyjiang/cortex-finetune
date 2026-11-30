@@ -1,9 +1,26 @@
 #!/bin/bash
+#SBATCH --account=gts-aivanova7-lab
+#SBATCH -N 1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=64GB
+#SBATCH -t 4:00:00
+#SBATCH -q inferno
+#SBATCH -J pm_prep
+#SBATCH -o logs/Report-%j.out
+#SBATCH --mail-type=END,FAIL
+#SBATCH --mail-user=henryyjiang42@gmail.com
 # ============================================================================
-# POST-MORTEM PACK PREP -- login node, tokenizer only, a few minutes.  Run it
-# BEFORE `sbatch --array=0-5 pace/pm_limbs.sbatch` (limbs 4/5 refuse without it).
+# POST-MORTEM PACK PREP -- tokenizer only, CPU.  Run it BEFORE
+# `sbatch --array=0-5 pace/pm_limbs.sbatch` (limbs 4/5 refuse without it) and
+# before the babi limbs (--array=9-10).
 #
-#   bash pace/pm_prep_packs.sh
+#   sbatch pace/pm_prep_packs.sh     (a CPU job; chain the limbs with
+#                                     --dependency=afterok:<job> --kill-on-invalid-dep=yes)
+#   bash pace/pm_prep_packs.sh       (login node: the babi pack is num_proc 1, slow)
+#
+# A pack dir is skipped when it exists, and save_to_disk writes in place: if a
+# build is killed mid-save, rm -rf that dir before re-running.
 #
 # TRAIN  data/pg19fw50_recall_train_len4096   first 16,000 rows of the 5B mix
 #        pack, EVERY row augmented (frac 1.0) with two facts in chunks 0..5 and
