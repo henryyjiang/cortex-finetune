@@ -1,0 +1,755 @@
+---------------------------------------
+Begin Slurm Prolog: Nov-29-2026 13:01:46
+Job ID:    16335786
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+    znorm_target 78.9 confirmed against the diag at step 38100
+=== pm_read | ref_cortex | cortex-5b/cortex-final/checkpoint_38146 -> eval_results/pm/cortex-final/step_38146_T8 ===
+    commit: 49f91f4
+
+--- [ref_cortex] P0 dissect: qa1 qa2 2k-16k (8 x 512, T 8)  (13:01:49)
+[data] preflight ok: 8 cells (qa1/2k, qa1/4k, qa1/8k, qa1/16k, qa2/2k, qa2/4k, qa2/8k, qa2/16k)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 206.59it/s]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 5 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-5b/cortex-final/checkpoint_38146/chkpt.pt: 0 missing / 0 unexpected keys
+[z] latent_read_znorm_target = 78.9 (expected 78.9 for this step: OK)
+[arm] memory; conditions = ['normal', 'nocarry', 'teleport', 'teleport_donor', 'fact_in_window']; T=8 seq_len=512 num_chunks=8 max_new_tokens=12; lap = 4 chunks; buffer PrefixGatedBuffer n_vec=16 n_slots=64 fill=grow
+
+--- qa1/2k: 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/2k] 10 items (1278s elapsed)
+  [qa1/2k] 20 items (1303s elapsed)
+  [qa1/2k] 30 items (1328s elapsed)
+  [qa1/2k] 40 items (1351s elapsed)
+  [qa1/2k] 50 items (1374s elapsed)
+  [qa1/2k] 60 items (1398s elapsed)
+  [qa1/2k] 70 items (1422s elapsed)
+  [qa1/2k] 80 items (1444s elapsed)
+  [qa1/2k] 90 items (1466s elapsed)
+  [qa1/2k] 100 items (1489s elapsed)
+  [qa1/2k] 110 items (1513s elapsed)
+  [qa1/2k] 120 items (1538s elapsed)
+  [qa1/2k] 130 items (1560s elapsed)
+  [qa1/2k] 140 items (1584s elapsed)
+  [qa1/2k] 150 items (1608s elapsed)
+  [qa1/2k] 160 items (1629s elapsed)
+  [qa1/2k] 170 items (1655s elapsed)
+  [qa1/2k] 180 items (1678s elapsed)
+  [qa1/2k] 190 items (1701s elapsed)
+  [qa1/2k] 200 items (1724s elapsed)
+  [qa1/2k] 200 evaluated, 4 skipped of 204 rows read: fact_straddles_chunk=4
+
+--- qa1/4k: 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/4k] 10 items (1841s elapsed)
+  [qa1/4k] 20 items (1880s elapsed)
+  [qa1/4k] 30 items (1920s elapsed)
+  [qa1/4k] 40 items (1959s elapsed)
+  [qa1/4k] 50 items (1997s elapsed)
+  [qa1/4k] 60 items (2036s elapsed)
+  [qa1/4k] 70 items (2072s elapsed)
+  [qa1/4k] 80 items (2107s elapsed)
+  [qa1/4k] 90 items (2143s elapsed)
+  [qa1/4k] 100 items (2184s elapsed)
+  [qa1/4k] 110 items (2225s elapsed)
+  [qa1/4k] 120 items (2263s elapsed)
+  [qa1/4k] 130 items (2298s elapsed)
+  [qa1/4k] 140 items (2339s elapsed)
+  [qa1/4k] 150 items (2377s elapsed)
+  [qa1/4k] 160 items (2415s elapsed)
+  [qa1/4k] 170 items (2456s elapsed)
+  [qa1/4k] 180 items (2492s elapsed)
+  [qa1/4k] 190 items (2530s elapsed)
+  [qa1/4k] 200 items (2570s elapsed)
+  [qa1/4k] 200 evaluated, 1 skipped of 201 rows read: fact_straddles_chunk=1
+
+--- qa1/8k: 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/8k] 10 items (2746s elapsed)
+  [qa1/8k] 20 items (2800s elapsed)
+  [qa1/8k] 30 items (2853s elapsed)
+  [qa1/8k] 40 items (2904s elapsed)
+  [qa1/8k] 50 items (2954s elapsed)
+  [qa1/8k] 60 items (3005s elapsed)
+  [qa1/8k] 70 items (3057s elapsed)
+  [qa1/8k] 80 items (3106s elapsed)
+  [qa1/8k] 90 items (3156s elapsed)
+  [qa1/8k] 100 items (3209s elapsed)
+  [qa1/8k] 110 items (3263s elapsed)
+  [qa1/8k] 120 items (3314s elapsed)
+  [qa1/8k] 130 items (3362s elapsed)
+  [qa1/8k] 140 items (3413s elapsed)
+  [qa1/8k] 150 items (3466s elapsed)
+  [qa1/8k] 160 items (3514s elapsed)
+  [qa1/8k] 170 items (3569s elapsed)
+  [qa1/8k] 180 items (3619s elapsed)
+  [qa1/8k] 190 items (3673s elapsed)
+  [qa1/8k] 200 items (3723s elapsed)
+  [qa1/8k] 200 evaluated, 4 skipped of 204 rows read: fact_straddles_chunk=4
+
+--- qa1/16k: 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/16k] 10 items (3941s elapsed)
+  [qa1/16k] 20 items (4019s elapsed)
+  [qa1/16k] 30 items (4095s elapsed)
+  [qa1/16k] 40 items (4170s elapsed)
+  [qa1/16k] 50 items (4246s elapsed)
+  [qa1/16k] 60 items (4322s elapsed)
+  [qa1/16k] 70 items (4401s elapsed)
+  [qa1/16k] 80 items (4479s elapsed)
+  [qa1/16k] 90 items (4556s elapsed)
+  [qa1/16k] 100 items (4629s elapsed)
+  [qa1/16k] 110 items (4707s elapsed)
+  [qa1/16k] 120 items (4786s elapsed)
+  [qa1/16k] 130 items (4860s elapsed)
+  [qa1/16k] 140 items (4934s elapsed)
+  [qa1/16k] 150 items (5011s elapsed)
+  [qa1/16k] 160 items (5084s elapsed)
+  [qa1/16k] 170 items (5161s elapsed)
+  [qa1/16k] 180 items (5234s elapsed)
+  [qa1/16k] 190 items (5307s elapsed)
+  [qa1/16k] 200 items (5383s elapsed)
+  [qa1/16k] 200 evaluated, 1 skipped of 201 rows read: fact_straddles_chunk=1
+
+--- qa2/2k: 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/2k] 10 items (5566s elapsed)
+  [qa2/2k] 20 items (5591s elapsed)
+  [qa2/2k] 30 items (5617s elapsed)
+  [qa2/2k] 40 items (5640s elapsed)
+  [qa2/2k] 50 items (5665s elapsed)
+  [qa2/2k] 60 items (5688s elapsed)
+  [qa2/2k] 70 items (5713s elapsed)
+  [qa2/2k] 80 items (5738s elapsed)
+  [qa2/2k] 90 items (5763s elapsed)
+  [qa2/2k] 100 items (5788s elapsed)
+  [qa2/2k] 110 items (5812s elapsed)
+  [qa2/2k] 120 items (5837s elapsed)
+  [qa2/2k] 130 items (5861s elapsed)
+  [qa2/2k] 140 items (5886s elapsed)
+  [qa2/2k] 150 items (5912s elapsed)
+  [qa2/2k] 160 items (5938s elapsed)
+  [qa2/2k] 170 items (5962s elapsed)
+  [qa2/2k] 180 items (5986s elapsed)
+  [qa2/2k] 190 items (6012s elapsed)
+  [qa2/2k] 200 items (6038s elapsed)
+  [qa2/2k] 200 evaluated, 6 skipped of 206 rows read: fact_straddles_chunk=6
+
+--- qa2/4k: 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/4k] 10 items (6170s elapsed)
+  [qa2/4k] 20 items (6211s elapsed)
+  [qa2/4k] 30 items (6253s elapsed)
+  [qa2/4k] 40 items (6294s elapsed)
+  [qa2/4k] 50 items (6336s elapsed)
+  [qa2/4k] 60 items (6375s elapsed)
+  [qa2/4k] 70 items (6417s elapsed)
+  [qa2/4k] 80 items (6458s elapsed)
+  [qa2/4k] 90 items (6496s elapsed)
+  [qa2/4k] 100 items (6540s elapsed)
+  [qa2/4k] 110 items (6578s elapsed)
+  [qa2/4k] 120 items (6621s elapsed)
+  [qa2/4k] 130 items (6664s elapsed)
+  [qa2/4k] 140 items (6705s elapsed)
+  [qa2/4k] 150 items (6747s elapsed)
+  [qa2/4k] 160 items (6789s elapsed)
+  [qa2/4k] 170 items (6829s elapsed)
+  [qa2/4k] 180 items (6872s elapsed)
+  [qa2/4k] 190 items (6916s elapsed)
+  [qa2/4k] 200 items (6954s elapsed)
+  [qa2/4k] 200 evaluated, 3 skipped of 203 rows read: fact_straddles_chunk=3
+
+--- qa2/8k: 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/8k] 10 items (7158s elapsed)
+  [qa2/8k] 20 items (7213s elapsed)
+  [qa2/8k] 30 items (7268s elapsed)
+  [qa2/8k] 40 items (7323s elapsed)
+  [qa2/8k] 50 items (7376s elapsed)
+  [qa2/8k] 60 items (7430s elapsed)
+  [qa2/8k] 70 items (7483s elapsed)
+  [qa2/8k] 80 items (7535s elapsed)
+  [qa2/8k] 90 items (7587s elapsed)
+  [qa2/8k] 100 items (7641s elapsed)
+  [qa2/8k] 110 items (7695s elapsed)
+  [qa2/8k] 120 items (7749s elapsed)
+  [qa2/8k] 130 items (7803s elapsed)
+  [qa2/8k] 140 items (7857s elapsed)
+  [qa2/8k] 150 items (7913s elapsed)
+  [qa2/8k] 160 items (7967s elapsed)
+  [qa2/8k] 170 items (8021s elapsed)
+  [qa2/8k] 180 items (8076s elapsed)
+  [qa2/8k] 190 items (8131s elapsed)
+  [qa2/8k] 200 items (8184s elapsed)
+  [qa2/8k] 200 evaluated, 3 skipped of 203 rows read: fact_straddles_chunk=3
+
+--- qa2/16k: 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/16k] 10 items (8427s elapsed)
+  [qa2/16k] 20 items (8505s elapsed)
+  [qa2/16k] 30 items (8583s elapsed)
+  [qa2/16k] 40 items (8660s elapsed)
+  [qa2/16k] 50 items (8738s elapsed)
+  [qa2/16k] 60 items (8816s elapsed)
+  [qa2/16k] 70 items (8893s elapsed)
+  [qa2/16k] 80 items (8968s elapsed)
+  [qa2/16k] 90 items (9045s elapsed)
+  [qa2/16k] 100 items (9124s elapsed)
+  [qa2/16k] 110 items (9198s elapsed)
+  [qa2/16k] 120 items (9275s elapsed)
+  [qa2/16k] 130 items (9353s elapsed)
+  [qa2/16k] 140 items (9431s elapsed)
+  [qa2/16k] 150 items (9509s elapsed)
+  [qa2/16k] 160 items (9586s elapsed)
+  [qa2/16k] 170 items (9662s elapsed)
+  [qa2/16k] 180 items (9740s elapsed)
+  [qa2/16k] 190 items (9818s elapsed)
+  [qa2/16k] 200 items (9896s elapsed)
+  [qa2/16k] 200 evaluated, 4 skipped of 204 rows read: fact_straddles_chunk=4
+
+====================================================================================================
+BABILONG DISSECTION by task x distance bucket (pooled over lengths)
+====================================================================================================
+
+--- qa1   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  0     normal             143    4.508    17.5    29.4   3.29
+  0     nocarry            143    4.446    16.1    42.0   3.03
+  1     normal             131    4.672    26.0    13.0   3.44
+  1     nocarry            131    5.308    22.1    11.5   3.37
+  1     teleport           131    4.672    26.0    13.0   3.44
+  1     teleport_donor     131    4.742    23.7    13.7   3.40
+  1     fact_in_window     131    3.946    25.2    40.5   2.80
+  2-3   normal             194    4.974    17.5    14.9   3.40
+  2-3   nocarry            194    5.392    15.5    14.9   3.47
+  2-3   teleport           194    4.908    17.0    15.5   3.40
+  2-3   teleport_donor     194    5.064    17.0    14.9   3.49
+  2-3   fact_in_window     194    4.051    18.0    41.2   2.93
+  4-7   normal             192    5.097    16.7    17.7   3.48
+  4-7   nocarry            192    5.465    16.1    13.5   3.52
+  4-7   teleport           192    5.117    16.7    21.4   3.52
+  4-7   teleport_donor     192    5.127    16.7    17.7   3.54
+  4-7   fact_in_window     192    4.081    20.3    46.4   2.92
+  8+    normal             140    5.482    15.7    15.7   3.51
+  8+    nocarry            140    5.476    15.7    16.4   3.56
+  8+    teleport           140    5.277    16.4    14.3   3.50
+  8+    teleport_donor     140    5.289    15.7    12.1   3.56
+  8+    fact_in_window     140    4.355    17.9    39.3   2.88
+  1+    normal             657    5.058    18.6    15.5   3.46
+  1+    nocarry            657    5.415    17.0    14.2   3.48
+  1+    teleport           657    5.001    18.6    16.4   3.46
+  1+    teleport_donor     657    5.066    18.0    14.9   3.50
+  1+    fact_in_window     657    4.104    20.1    42.2   2.89
+  all   normal             800    4.960    18.4    18.0   3.43
+  all   nocarry            800    5.241    16.9    19.1   3.40
+  all   teleport           657    5.001    18.6    16.4   3.46
+  all   teleport_donor     657    5.066    18.0    14.9   3.50
+  all   fact_in_window     657    4.104    20.1    42.2   2.89
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  0     normal - nocarry                   143   +0.062 [-0.126,+0.249]       +1.4 [-3.5,+7.0]     -12.6 [-22.4,-2.8]
+  1     teleport - normal                  131   +0.000 [+0.000,+0.000]       +0.0 [+0.0,+0.0]       +0.0 [+0.0,+0.0]
+  1     teleport - normal [equal rows]     131   +0.000 [+0.000,+0.000]       +0.0 [+0.0,+0.0]       +0.0 [+0.0,+0.0]
+  1     teleport - teleport_donor          131   -0.070 [-0.211,+0.065]       +2.3 [+0.0,+5.3]       -0.8 [-5.3,+3.8]
+  1     fact_in_window - normal            131   -0.726 [-0.943,-0.507]       -0.8 [-5.3,+3.8]    +27.5 [+18.3,+36.6]
+  1     fact_in_window - normal [len-matched]   131   -0.726 [-0.950,-0.506]       -0.8 [-5.3,+3.8]    +27.5 [+18.3,+35.9]
+  1     normal - nocarry                   131   -0.635 [-0.809,-0.458]       +3.8 [+0.8,+7.6]       +1.5 [-6.1,+8.4]
+  2-3   teleport - normal                  194   -0.067 [-0.130,-0.010]       -0.5 [-1.5,+0.0]       +0.5 [-2.6,+4.1]
+  2-3   teleport - normal [equal rows]     194   -0.067 [-0.129,-0.007]       -0.5 [-1.5,+0.0]       +0.5 [-2.6,+4.1]
+  2-3   teleport - teleport_donor          194   -0.156 [-0.278,-0.037]       +0.0 [-2.6,+2.6]       +0.5 [-5.2,+6.2]
+  2-3   fact_in_window - normal            194   -0.923 [-1.101,-0.746]       +0.5 [-2.6,+3.6]    +26.3 [+19.1,+34.0]
+  2-3   fact_in_window - normal [len-matched]   194   -0.923 [-1.111,-0.734]       +0.5 [-2.6,+3.6]    +26.3 [+18.6,+34.0]
+  2-3   normal - nocarry                   194   -0.418 [-0.584,-0.247]       +2.1 [+0.0,+4.6]       +0.0 [-7.2,+6.7]
+  4-7   teleport - normal                  192   +0.020 [-0.049,+0.088]       +0.0 [-1.6,+1.6]       +3.6 [-1.6,+8.9]
+  4-7   teleport - normal [equal rows]     143   -0.013 [-0.086,+0.064]       +0.7 [+0.0,+2.1]       +3.5 [-2.1,+8.4]
+  4-7   teleport - teleport_donor          192   -0.009 [-0.110,+0.084]       +0.0 [+0.0,+0.0]       +3.6 [-2.1,+9.9]
+  4-7   fact_in_window - normal            192   -1.015 [-1.195,-0.836]       +3.6 [+0.0,+7.3]    +28.6 [+20.8,+37.0]
+  4-7   fact_in_window - normal [len-matched]   192   -1.015 [-1.205,-0.837]       +3.6 [+0.0,+7.3]    +28.6 [+20.8,+35.9]
+  4-7   normal - nocarry                   192   -0.369 [-0.514,-0.214]       +0.5 [-1.0,+2.6]      +4.2 [-3.1,+11.5]
+  8+    teleport - normal                  140   -0.205 [-0.322,-0.087]       +0.7 [-2.1,+3.6]       -1.4 [-7.1,+4.3]
+  8+    teleport - normal [equal rows]     119   -0.236 [-0.367,-0.111]       +1.7 [-1.7,+5.0]       -0.8 [-7.6,+5.9]
+  8+    teleport - teleport_donor          140   -0.012 [-0.112,+0.080]       +0.7 [+0.0,+2.1]       +2.1 [-3.6,+7.9]
+  8+    fact_in_window - normal            140   -1.128 [-1.363,-0.900]       +2.1 [-0.7,+5.7]    +23.6 [+14.3,+33.6]
+  8+    fact_in_window - normal [len-matched]   140   -1.128 [-1.351,-0.909]       +2.1 [-0.7,+5.7]    +23.6 [+13.6,+33.6]
+  8+    normal - nocarry                   140   +0.006 [-0.217,+0.232]       +0.0 [-2.9,+2.9]      -0.7 [-10.0,+7.9]
+  1+    teleport - normal                  657   -0.057 [-0.097,-0.019]       +0.0 [-0.8,+0.9]       +0.9 [-1.2,+3.2]
+  1+    teleport - normal [equal rows]     587   -0.073 [-0.113,-0.035]       +0.3 [-0.5,+1.2]       +0.9 [-1.2,+3.1]
+  1+    teleport - teleport_donor          657   -0.065 [-0.123,-0.007]       +0.6 [-0.3,+1.5]       +1.5 [-1.4,+4.6]
+  1+    fact_in_window - normal            657   -0.954 [-1.054,-0.857]       +1.5 [-0.3,+3.3]    +26.6 [+22.2,+31.1]
+  1+    fact_in_window - normal [len-matched]   657   -0.954 [-1.053,-0.857]       +1.5 [-0.3,+3.3]    +26.6 [+22.4,+30.9]
+  1+    normal - nocarry                   657   -0.356 [-0.446,-0.267]       +1.5 [+0.3,+2.7]       +1.4 [-2.6,+5.0]
+  all   teleport - normal                  657   -0.057 [-0.096,-0.023]       +0.0 [-0.9,+0.9]       +0.9 [-1.2,+3.2]
+  all   teleport - normal [equal rows]     587   -0.073 [-0.113,-0.035]       +0.3 [-0.5,+1.2]       +0.9 [-1.2,+3.1]
+  all   teleport - teleport_donor          657   -0.065 [-0.123,-0.007]       +0.6 [-0.3,+1.7]       +1.5 [-1.5,+4.7]
+  all   fact_in_window - normal            657   -0.954 [-1.058,-0.859]       +1.5 [-0.3,+3.3]    +26.6 [+22.2,+31.1]
+  all   fact_in_window - normal [len-matched]   657   -0.954 [-1.056,-0.857]       +1.5 [-0.3,+3.3]    +26.6 [+22.2,+31.1]
+  all   normal - nocarry                   800   -0.282 [-0.363,-0.201]       +1.5 [+0.1,+2.9]       -1.1 [-5.0,+2.6]
+
+--- qa2   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  0     normal              44    3.993    29.5    25.0   2.57
+  0     nocarry             44    3.818    36.4    43.2   2.23
+  1     normal             212    5.156    27.4    21.2   3.02
+  1     nocarry            212    6.050    25.9    19.3   3.15
+  1     teleport           212    5.156    27.4    21.2   3.02
+  1     teleport_donor     212    5.554    25.5    14.2   3.20
+  1     fact_in_window     212    3.807    39.6    43.4   2.53
+  2-3   normal             295    5.573    24.7    19.7   3.15
+  2-3   nocarry            295    6.177    22.7    18.0   3.15
+  2-3   teleport           295    5.580    23.7    18.0   3.19
+  2-3   teleport_donor     295    5.750    22.7    14.2   3.23
+  2-3   fact_in_window     295    3.907    38.0    49.5   2.52
+  4-7   normal             172    5.733    21.5    17.4   3.19
+  4-7   nocarry            172    6.315    19.2    11.6   3.28
+  4-7   teleport           172    5.638    22.1    20.3   3.20
+  4-7   teleport_donor     172    5.794    20.3    18.6   3.30
+  4-7   fact_in_window     172    3.842    45.3    50.0   2.53
+  8+    normal              77    6.100    19.5    13.0   3.61
+  8+    nocarry             77    6.421    19.5    18.2   3.44
+  8+    teleport            77    6.075    20.8    13.0   3.52
+  8+    teleport_donor      76    6.125    18.4    18.4   3.50
+  8+    fact_in_window      77    3.955    46.8    51.9   2.42
+  1+    normal             756    5.546    24.2    18.9   3.17
+  1+    nocarry            756    6.198    22.5    16.9   3.21
+  1+    teleport           756    5.525    24.1    18.9   3.18
+  1+    teleport_donor     755    5.743    22.5    15.6   3.26
+  1+    fact_in_window     756    3.869    41.0    48.1   2.51
+  all   normal             800    5.461    24.5    19.2   3.14
+  all   nocarry            800    6.067    23.2    18.4   3.15
+  all   teleport           756    5.525    24.1    18.9   3.18
+  all   teleport_donor     755    5.743    22.5    15.6   3.26
+  all   fact_in_window     756    3.869    41.0    48.1   2.51
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  0     normal - nocarry                    44   +0.175 [-0.085,+0.458]      -6.8 [-15.9,+0.0]     -18.2 [-31.8,-6.8]
+  1     teleport - normal                  212   +0.000 [+0.000,+0.000]       +0.0 [+0.0,+0.0]       +0.0 [+0.0,+0.0]
+  1     teleport - normal [equal rows]     212   +0.000 [+0.000,+0.000]       +0.0 [+0.0,+0.0]       +0.0 [+0.0,+0.0]
+  1     teleport - teleport_donor          212   -0.398 [-0.567,-0.227]       +1.9 [-1.4,+5.2]      +7.1 [+1.9,+12.3]
+  1     fact_in_window - normal            212   -1.349 [-1.573,-1.131]     +12.3 [+7.1,+17.5]    +22.2 [+16.0,+28.3]
+  1     fact_in_window - normal [len-matched]   212   -1.349 [-1.588,-1.125]     +12.3 [+7.1,+17.5]    +22.2 [+16.0,+28.3]
+  1     normal - nocarry                   212   -0.894 [-1.095,-0.714]       +1.4 [-1.9,+4.7]       +1.9 [-4.7,+8.0]
+  2-3   teleport - normal                  295   +0.007 [-0.059,+0.076]       -1.0 [-2.7,+0.7]       -1.7 [-5.1,+1.7]
+  2-3   teleport - normal [equal rows]     295   +0.007 [-0.060,+0.081]       -1.0 [-2.7,+0.7]       -1.7 [-5.1,+1.7]
+  2-3   teleport - teleport_donor          295   -0.170 [-0.266,-0.072]       +1.0 [-0.7,+2.7]       +3.7 [-0.7,+8.1]
+  2-3   fact_in_window - normal            295   -1.666 [-1.881,-1.466]     +13.2 [+8.1,+18.3]    +29.8 [+24.1,+35.9]
+  2-3   fact_in_window - normal [len-matched]   295   -1.666 [-1.886,-1.473]     +13.2 [+8.5,+18.0]    +29.8 [+24.1,+36.3]
+  2-3   normal - nocarry                   295   -0.604 [-0.724,-0.490]       +2.0 [+0.0,+4.1]       +1.7 [-3.7,+7.1]
+  4-7   teleport - normal                  172   -0.094 [-0.233,+0.033]       +0.6 [-2.3,+3.5]       +2.9 [-2.3,+8.1]
+  4-7   teleport - normal [equal rows]     138   -0.055 [-0.181,+0.064]       +0.0 [-2.2,+2.2]       +3.6 [-2.2,+9.4]
+  4-7   teleport - teleport_donor          172   -0.156 [-0.312,-0.007]       +1.7 [-0.6,+4.7]       +1.7 [-4.1,+7.6]
+  4-7   fact_in_window - normal            172   -1.891 [-2.166,-1.622]    +23.8 [+18.0,+30.8]    +32.6 [+24.4,+39.5]
+  4-7   fact_in_window - normal [len-matched]   172   -1.891 [-2.160,-1.625]    +23.8 [+17.4,+30.2]    +32.6 [+25.0,+40.7]
+  4-7   normal - nocarry                   172   -0.583 [-0.737,-0.436]       +2.3 [+0.0,+5.2]      +5.8 [-0.6,+12.8]
+  8+    teleport - normal                   77   -0.025 [-0.159,+0.111]       +1.3 [-2.6,+5.2]       +0.0 [-6.5,+7.8]
+  8+    teleport - normal [equal rows]      74   -0.009 [-0.136,+0.112]       +1.4 [-2.7,+5.4]       -1.4 [-8.1,+5.4]
+  8+    teleport - teleport_donor           76   -0.051 [-0.170,+0.055]       +2.6 [+0.0,+6.6]      -6.6 [-14.5,+1.3]
+  8+    fact_in_window - normal             77   -2.145 [-2.650,-1.691]    +27.3 [+16.9,+37.7]    +39.0 [+27.3,+50.6]
+  8+    fact_in_window - normal [len-matched]    77   -2.145 [-2.632,-1.682]    +27.3 [+18.2,+36.4]    +39.0 [+27.3,+50.6]
+  8+    normal - nocarry                    77   -0.321 [-0.510,-0.122]       +0.0 [-3.9,+3.9]      -5.2 [-15.6,+3.9]
+  1+    teleport - normal                  756   -0.021 [-0.064,+0.021]       -0.1 [-1.2,+0.9]       +0.0 [-2.0,+2.0]
+  1+    teleport - normal [equal rows]     719   -0.009 [-0.050,+0.031]       -0.3 [-1.3,+0.7]       -0.1 [-2.1,+1.8]
+  1+    teleport - teleport_donor          755   -0.219 [-0.294,-0.149]       +1.6 [+0.4,+2.9]       +3.2 [+0.3,+6.0]
+  1+    fact_in_window - normal            756   -1.677 [-1.815,-1.550]    +16.8 [+13.6,+19.8]    +29.2 [+25.7,+32.9]
+  1+    fact_in_window - normal [len-matched]   756   -1.677 [-1.806,-1.548]    +16.8 [+13.9,+19.7]    +29.2 [+25.5,+32.8]
+  1+    normal - nocarry                   756   -0.652 [-0.734,-0.574]       +1.7 [+0.4,+3.3]       +2.0 [-1.3,+5.0]
+  all   teleport - normal                  756   -0.021 [-0.063,+0.023]       -0.1 [-1.2,+0.9]       +0.0 [-1.9,+2.0]
+  all   teleport - normal [equal rows]     719   -0.009 [-0.049,+0.031]       -0.3 [-1.1,+0.7]       -0.1 [-1.9,+1.8]
+  all   teleport - teleport_donor          755   -0.219 [-0.294,-0.148]       +1.6 [+0.4,+2.9]       +3.2 [+0.3,+6.0]
+  all   fact_in_window - normal            756   -1.677 [-1.805,-1.541]    +16.8 [+13.8,+20.0]    +29.2 [+25.8,+32.8]
+  all   fact_in_window - normal [len-matched]   756   -1.677 [-1.811,-1.550]    +16.8 [+13.8,+19.8]    +29.2 [+25.5,+32.8]
+  all   normal - nocarry                   800   -0.606 [-0.687,-0.531]       +1.2 [-0.1,+2.6]       +0.9 [-2.2,+4.1]
+
+====================================================================================================
+by task/length, pooled over distance (1+ = memory needed)
+====================================================================================================
+
+--- qa1/16k   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  1+    normal             184    5.515    17.9    17.9   3.43
+  1+    nocarry            184    5.449    17.4    14.7   3.49
+  1+    teleport           184    5.383    18.5    14.7   3.42
+  1+    teleport_donor     184    5.359    17.4    14.1   3.51
+  1+    fact_in_window     184    4.549    20.7    41.3   2.80
+  all   normal             200    5.533    17.5    19.0   3.45
+  all   nocarry            200    5.402    16.5    17.0   3.46
+  all   teleport           184    5.383    18.5    14.7   3.42
+  all   teleport_donor     184    5.359    17.4    14.1   3.51
+  all   fact_in_window     184    4.549    20.7    41.3   2.80
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  1+    teleport - normal                  184   -0.132 [-0.220,-0.051]       +0.5 [-1.6,+2.7]       -3.3 [-8.2,+1.1]
+  1+    teleport - normal [equal rows]     177   -0.140 [-0.229,-0.055]       +1.1 [-1.1,+3.4]       -2.8 [-7.3,+1.7]
+  1+    teleport - teleport_donor          184   +0.025 [-0.054,+0.100]       +1.1 [+0.0,+2.7]       +0.5 [-4.9,+6.0]
+  1+    fact_in_window - normal            184   -0.966 [-1.157,-0.775]       +2.7 [+0.5,+5.4]    +23.4 [+14.7,+33.2]
+  1+    fact_in_window - normal [len-matched]   184   -0.966 [-1.153,-0.774]       +2.7 [+0.5,+5.4]    +23.4 [+14.7,+32.1]
+  1+    normal - nocarry                   184   +0.066 [-0.128,+0.275]       +0.5 [-2.2,+3.3]      +3.3 [-4.3,+10.9]
+  all   teleport - normal                  184   -0.132 [-0.219,-0.052]       +0.5 [-1.6,+3.3]       -3.3 [-7.6,+1.1]
+  all   teleport - normal [equal rows]     177   -0.140 [-0.230,-0.059]       +1.1 [-1.1,+3.4]       -2.8 [-7.9,+1.7]
+  all   teleport - teleport_donor          184   +0.025 [-0.050,+0.098]       +1.1 [+0.0,+2.7]       +0.5 [-4.9,+6.0]
+  all   fact_in_window - normal            184   -0.966 [-1.166,-0.779]       +2.7 [+0.5,+5.4]    +23.4 [+14.7,+32.6]
+  all   fact_in_window - normal [len-matched]   184   -0.966 [-1.157,-0.777]       +2.7 [+0.5,+5.4]    +23.4 [+14.7,+32.6]
+  all   normal - nocarry                   200   +0.131 [-0.057,+0.324]       +1.0 [-2.0,+4.0]      +2.0 [-6.0,+10.0]
+
+--- qa1/2k   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  1+    normal             159    4.437    20.8    15.7   3.35
+  1+    nocarry            159    5.292    17.6    17.0   3.36
+  1+    teleport           159    4.438    20.1    20.1   3.36
+  1+    teleport_donor     159    4.653    19.5    15.1   3.42
+  1+    fact_in_window     159    3.863    21.4    38.4   2.94
+  all   normal             200    4.413    20.0    19.5   3.32
+  all   nocarry            200    5.053    17.5    26.5   3.28
+  all   teleport           159    4.438    20.1    20.1   3.36
+  all   teleport_donor     159    4.653    19.5    15.1   3.42
+  all   fact_in_window     159    3.863    21.4    38.4   2.94
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  1+    teleport - normal                  159   +0.001 [-0.075,+0.068]       -0.6 [-2.5,+1.3]       +4.4 [+0.0,+8.8]
+  1+    teleport - normal [equal rows]     134   -0.032 [-0.105,+0.034]       +0.0 [-2.2,+2.2]       +3.7 [+0.0,+7.5]
+  1+    teleport - teleport_donor          159   -0.215 [-0.377,-0.059]       +0.6 [-1.3,+2.5]      +5.0 [-1.9,+11.3]
+  1+    fact_in_window - normal            159   -0.574 [-0.760,-0.400]       +0.6 [-4.4,+5.7]    +22.6 [+14.5,+30.2]
+  1+    fact_in_window - normal [len-matched]   159   -0.574 [-0.741,-0.386]       +0.6 [-4.4,+5.7]    +22.6 [+15.1,+30.2]
+  1+    normal - nocarry                   159   -0.855 [-1.036,-0.680]       +3.1 [+0.0,+6.9]       -1.3 [-8.8,+6.9]
+  all   teleport - normal                  159   +0.001 [-0.071,+0.066]       -0.6 [-3.1,+1.3]       +4.4 [+0.0,+8.8]
+  all   teleport - normal [equal rows]     134   -0.032 [-0.107,+0.032]       +0.0 [-2.2,+2.2]       +3.7 [+0.0,+7.5]
+  all   teleport - teleport_donor          159   -0.215 [-0.378,-0.060]       +0.6 [-1.3,+2.5]      +5.0 [-1.3,+11.9]
+  all   fact_in_window - normal            159   -0.574 [-0.755,-0.390]       +0.6 [-4.4,+6.3]    +22.6 [+14.5,+30.8]
+  all   fact_in_window - normal [len-matched]   159   -0.574 [-0.749,-0.388]       +0.6 [-4.4,+5.7]    +22.6 [+14.5,+30.8]
+  all   normal - nocarry                   200   -0.640 [-0.802,-0.484]       +2.5 [-1.0,+6.0]      -7.0 [-14.5,+1.0]
+
+--- qa1/4k   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  1+    normal             148    5.034    17.6    13.5   3.49
+  1+    nocarry            148    5.464    16.2    11.5   3.55
+  1+    teleport           148    5.043    17.6    14.2   3.52
+  1+    teleport_donor     148    5.155    16.9    14.2   3.56
+  1+    fact_in_window     148    3.935    20.3    42.6   2.89
+  all   normal             200    4.839    18.0    17.5   3.40
+  all   nocarry            200    5.189    16.5    18.0   3.40
+  all   teleport           148    5.043    17.6    14.2   3.52
+  all   teleport_donor     148    5.155    16.9    14.2   3.56
+  all   fact_in_window     148    3.935    20.3    42.6   2.89
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  1+    teleport - normal                  148   +0.010 [-0.051,+0.067]       +0.0 [+0.0,+0.0]       +0.7 [-3.4,+4.7]
+  1+    teleport - normal [equal rows]     125   -0.003 [-0.070,+0.051]       +0.0 [+0.0,+0.0]       +0.8 [-1.6,+4.0]
+  1+    teleport - teleport_donor          148   -0.112 [-0.239,+0.015]       +0.7 [-1.4,+3.4]       +0.0 [-6.8,+6.8]
+  1+    fact_in_window - normal            148   -1.099 [-1.305,-0.884]       +2.7 [+0.7,+5.4]    +29.1 [+20.3,+37.8]
+  1+    fact_in_window - normal [len-matched]   148   -1.099 [-1.310,-0.894]       +2.7 [+0.7,+5.4]    +29.1 [+20.3,+37.8]
+  1+    normal - nocarry                   148   -0.430 [-0.587,-0.280]       +1.4 [+0.0,+3.4]       +2.0 [-5.4,+9.5]
+  all   teleport - normal                  148   +0.010 [-0.050,+0.065]       +0.0 [+0.0,+0.0]       +0.7 [-3.4,+4.7]
+  all   teleport - normal [equal rows]     125   -0.003 [-0.071,+0.056]       +0.0 [+0.0,+0.0]       +0.8 [-1.6,+3.2]
+  all   teleport - teleport_donor          148   -0.112 [-0.250,+0.017]       +0.7 [-1.4,+3.4]       +0.0 [-6.8,+6.8]
+  all   fact_in_window - normal            148   -1.099 [-1.312,-0.893]       +2.7 [+0.7,+5.4]    +29.1 [+19.6,+37.8]
+  all   fact_in_window - normal [len-matched]   148   -1.099 [-1.300,-0.893]       +2.7 [+0.7,+5.4]    +29.1 [+20.3,+37.8]
+  all   normal - nocarry                   200   -0.350 [-0.492,-0.223]       +1.5 [-0.5,+4.0]       -0.5 [-7.0,+6.0]
+
+--- qa1/8k   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  1+    normal             166    5.168    18.1    14.5   3.57
+  1+    nocarry            166    5.450    16.9    13.3   3.52
+  1+    teleport           166    5.077    18.1    16.9   3.56
+  1+    teleport_donor     166    5.057    18.1    16.3   3.52
+  1+    fact_in_window     166    3.992    18.1    46.4   2.94
+  all   normal             200    5.054    18.0    16.0   3.54
+  all   nocarry            200    5.322    17.0    15.0   3.46
+  all   teleport           166    5.077    18.1    16.9   3.56
+  all   teleport_donor     166    5.057    18.1    16.3   3.52
+  all   fact_in_window     166    3.992    18.1    46.4   2.94
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  1+    teleport - normal                  166   -0.091 [-0.162,-0.024]       +0.0 [+0.0,+0.0]       +2.4 [-2.4,+7.2]
+  1+    teleport - normal [equal rows]     151   -0.088 [-0.167,-0.016]       +0.0 [+0.0,+0.0]       +2.6 [-2.0,+7.3]
+  1+    teleport - teleport_donor          166   +0.020 [-0.064,+0.101]       +0.0 [-1.8,+1.8]       +0.6 [-4.2,+5.4]
+  1+    fact_in_window - normal            166   -1.177 [-1.393,-0.967]       +0.0 [-3.6,+3.6]    +31.9 [+22.9,+40.4]
+  1+    fact_in_window - normal [len-matched]   166   -1.177 [-1.379,-0.958]       +0.0 [-3.6,+3.6]    +31.9 [+23.5,+40.4]
+  1+    normal - nocarry                   166   -0.282 [-0.446,-0.130]       +1.2 [+0.0,+3.0]       +1.2 [-6.0,+9.0]
+  all   teleport - normal                  166   -0.091 [-0.162,-0.023]       +0.0 [+0.0,+0.0]       +2.4 [-2.4,+7.2]
+  all   teleport - normal [equal rows]     151   -0.088 [-0.159,-0.019]       +0.0 [+0.0,+0.0]       +2.6 [-2.0,+7.3]
+  all   teleport - teleport_donor          166   +0.020 [-0.062,+0.099]       +0.0 [-1.8,+1.8]       +0.6 [-4.2,+5.4]
+  all   fact_in_window - normal            166   -1.177 [-1.384,-0.966]       +0.0 [-3.6,+3.6]    +31.9 [+23.5,+40.4]
+  all   fact_in_window - normal [len-matched]   166   -1.177 [-1.385,-0.969]       +0.0 [-3.6,+3.6]    +31.9 [+23.5,+40.4]
+  all   normal - nocarry                   200   -0.268 [-0.419,-0.124]       +1.0 [-1.0,+3.5]       +1.0 [-5.0,+7.5]
+
+--- qa2/16k   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  1+    normal             197    5.817    24.4    17.3   3.27
+  1+    nocarry            197    6.302    23.4    15.7   3.26
+  1+    teleport           197    5.814    23.9    17.8   3.28
+  1+    teleport_donor     197    5.887    23.4    16.8   3.25
+  1+    fact_in_window     197    4.009    43.7    48.2   2.47
+  all   normal             200    5.786    24.5    17.5   3.25
+  all   nocarry            200    6.254    23.5    16.5   3.25
+  all   teleport           197    5.814    23.9    17.8   3.28
+  all   teleport_donor     197    5.887    23.4    16.8   3.25
+  all   fact_in_window     197    4.009    43.7    48.2   2.47
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  1+    teleport - normal                  197   -0.002 [-0.054,+0.049]       -0.5 [-3.0,+1.5]       +0.5 [-3.6,+4.6]
+  1+    teleport - normal [equal rows]     197   -0.002 [-0.058,+0.050]       -0.5 [-2.5,+1.5]       +0.5 [-4.1,+4.6]
+  1+    teleport - teleport_donor          197   -0.073 [-0.146,+0.001]       +0.5 [-1.0,+2.5]       +1.0 [-4.6,+6.6]
+  1+    fact_in_window - normal            197   -1.808 [-2.066,-1.545]    +19.3 [+13.7,+24.9]    +31.0 [+23.4,+38.1]
+  1+    fact_in_window - normal [len-matched]   197   -1.808 [-2.072,-1.566]    +19.3 [+13.7,+24.9]    +31.0 [+23.8,+38.1]
+  1+    normal - nocarry                   197   -0.486 [-0.605,-0.370]       +1.0 [-1.5,+3.6]       +1.5 [-4.6,+7.6]
+  all   teleport - normal                  197   -0.002 [-0.052,+0.052]       -0.5 [-2.5,+1.5]       +0.5 [-3.6,+4.6]
+  all   teleport - normal [equal rows]     197   -0.002 [-0.056,+0.052]       -0.5 [-3.0,+1.5]       +0.5 [-4.1,+5.1]
+  all   teleport - teleport_donor          197   -0.073 [-0.144,+0.001]       +0.5 [-1.0,+2.5]       +1.0 [-4.6,+6.6]
+  all   fact_in_window - normal            197   -1.808 [-2.061,-1.558]    +19.3 [+13.7,+25.4]    +31.0 [+23.4,+38.1]
+  all   fact_in_window - normal [len-matched]   197   -1.808 [-2.066,-1.561]    +19.3 [+13.7,+24.9]    +31.0 [+23.8,+38.6]
+  all   normal - nocarry                   200   -0.468 [-0.592,-0.345]       +1.0 [-1.5,+3.5]       +1.0 [-5.0,+7.5]
+
+--- qa2/2k   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  1+    normal             185    5.099    23.8    24.3   3.05
+  1+    nocarry            185    6.076    20.5    18.9   3.22
+  1+    teleport           185    5.072    23.8    24.3   3.10
+  1+    teleport_donor     185    5.604    21.1    12.4   3.34
+  1+    fact_in_window     185    3.759    37.8    44.3   2.54
+  all   normal             200    5.037    23.5    23.5   3.04
+  all   nocarry            200    5.927    21.0    20.5   3.15
+  all   teleport           185    5.072    23.8    24.3   3.10
+  all   teleport_donor     185    5.604    21.1    12.4   3.34
+  all   fact_in_window     185    3.759    37.8    44.3   2.54
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  1+    teleport - normal                  185   -0.026 [-0.145,+0.096]       +0.0 [-2.2,+2.2]       +0.0 [-3.8,+4.3]
+  1+    teleport - normal [equal rows]     169   +0.032 [-0.061,+0.144]       -0.6 [-1.8,+0.0]       -1.2 [-4.7,+2.4]
+  1+    teleport - teleport_donor          185   -0.532 [-0.751,-0.317]       +2.7 [-1.1,+6.5]     +11.9 [+5.9,+18.4]
+  1+    fact_in_window - normal            185   -1.339 [-1.583,-1.115]     +14.1 [+8.1,+20.0]    +20.0 [+13.5,+26.5]
+  1+    fact_in_window - normal [len-matched]   185   -1.339 [-1.581,-1.117]     +14.1 [+8.6,+19.5]    +20.0 [+14.1,+26.5]
+  1+    normal - nocarry                   185   -0.977 [-1.212,-0.761]       +3.2 [-0.5,+7.0]      +5.4 [-1.6,+11.9]
+  all   teleport - normal                  185   -0.026 [-0.141,+0.098]       +0.0 [-2.2,+2.2]       +0.0 [-3.8,+3.8]
+  all   teleport - normal [equal rows]     169   +0.032 [-0.064,+0.149]       -0.6 [-1.8,+0.0]       -1.2 [-4.7,+2.4]
+  all   teleport - teleport_donor          185   -0.532 [-0.750,-0.314]       +2.7 [-1.1,+6.5]     +11.9 [+5.4,+18.4]
+  all   fact_in_window - normal            185   -1.339 [-1.566,-1.121]     +14.1 [+8.6,+20.0]    +20.0 [+14.1,+26.5]
+  all   fact_in_window - normal [len-matched]   185   -1.339 [-1.583,-1.112]     +14.1 [+8.6,+19.5]    +20.0 [+13.5,+26.5]
+  all   normal - nocarry                   200   -0.890 [-1.107,-0.674]       +2.5 [-1.0,+6.0]      +3.0 [-4.0,+10.0]
+
+--- qa2/4k   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  1+    normal             180    5.589    24.4    17.8   3.21
+  1+    nocarry            180    6.241    21.7    13.3   3.26
+  1+    teleport           180    5.603    23.3    14.4   3.24
+  1+    teleport_donor     180    5.757    22.2    17.8   3.33
+  1+    fact_in_window     180    3.954    37.2    49.4   2.62
+  all   normal             200    5.416    25.0    19.5   3.13
+  all   nocarry            200    5.999    23.5    16.5   3.15
+  all   teleport           180    5.603    23.3    14.4   3.24
+  all   teleport_donor     180    5.757    22.2    17.8   3.33
+  all   fact_in_window     180    3.954    37.2    49.4   2.62
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  1+    teleport - normal                  180   +0.014 [-0.052,+0.089]       -1.1 [-3.3,+1.1]       -3.3 [-6.7,+0.0]
+  1+    teleport - normal [equal rows]     162   +0.005 [-0.051,+0.064]       -1.2 [-3.1,+0.0]       -2.5 [-6.2,+0.6]
+  1+    teleport - teleport_donor          180   -0.154 [-0.294,-0.018]       +1.1 [-1.1,+3.9]       -3.3 [-8.3,+1.7]
+  1+    fact_in_window - normal            180   -1.635 [-1.893,-1.375]     +12.8 [+6.1,+19.4]    +31.7 [+24.4,+38.9]
+  1+    fact_in_window - normal [len-matched]   180   -1.635 [-1.912,-1.384]     +12.8 [+6.1,+19.4]    +31.7 [+24.4,+38.9]
+  1+    normal - nocarry                   180   -0.652 [-0.798,-0.518]       +2.8 [+0.0,+6.1]      +4.4 [-1.7,+10.6]
+  all   teleport - normal                  180   +0.014 [-0.051,+0.090]       -1.1 [-3.3,+1.1]       -3.3 [-7.2,+0.0]
+  all   teleport - normal [equal rows]     162   +0.005 [-0.049,+0.064]       -1.2 [-3.1,+0.0]       -2.5 [-6.2,+0.6]
+  all   teleport - teleport_donor          180   -0.154 [-0.288,-0.024]       +1.1 [-1.7,+3.9]       -3.3 [-8.9,+1.7]
+  all   fact_in_window - normal            180   -1.635 [-1.907,-1.388]     +12.8 [+6.1,+19.4]    +31.7 [+24.4,+38.9]
+  all   fact_in_window - normal [len-matched]   180   -1.635 [-1.904,-1.369]     +12.8 [+6.1,+19.4]    +31.7 [+24.4,+38.3]
+  all   normal - nocarry                   200   -0.583 [-0.727,-0.450]       +1.5 [-1.5,+4.5]       +3.0 [-3.0,+9.5]
+
+--- qa2/8k   (chance top-1 = 16.7%) ---
+  dist  condition            n  goldNLL   top1%    pmi%   rank
+  1+    normal             194    5.658    24.2    16.5   3.14
+  1+    nocarry            194    6.168    24.2    19.6   3.10
+  1+    teleport           194    5.589    25.3    19.1   3.09
+  1+    teleport_donor     193    5.715    23.3    15.5   3.15
+  1+    fact_in_window     194    3.753    44.8    50.5   2.44
+  all   normal             200    5.603    25.0    16.5   3.12
+  all   nocarry            200    6.087    25.0    20.0   3.07
+  all   teleport           194    5.589    25.3    19.1   3.09
+  all   teleport_donor     193    5.715    23.3    15.5   3.15
+  all   fact_in_window     194    3.753    44.8    50.5   2.44
+
+  paired contrasts (A - B; dNLL<0 / dTop1>0 = A better), 95% bootstrap CI
+  dist  contrast                             n            dNLL nats/tok               dTop1 pt           dPMI-top1 pt
+  1+    teleport - normal                  194   -0.069 [-0.161,+0.015]       +1.0 [-1.0,+3.1]       +2.6 [-1.0,+6.2]
+  1+    teleport - normal [equal rows]     191   -0.064 [-0.156,+0.017]       +1.0 [-1.0,+3.1]       +2.1 [-1.6,+5.8]
+  1+    teleport - teleport_donor          193   -0.128 [-0.250,-0.026]       +2.1 [+0.5,+4.7]       +3.1 [-1.6,+7.8]
+  1+    fact_in_window - normal            194   -1.906 [-2.196,-1.629]    +20.6 [+14.9,+26.8]    +34.0 [+26.3,+41.8]
+  1+    fact_in_window - normal [len-matched]   194   -1.906 [-2.203,-1.630]    +20.6 [+14.4,+26.8]    +34.0 [+26.3,+41.2]
+  1+    normal - nocarry                   194   -0.509 [-0.642,-0.387]       +0.0 [-2.1,+2.1]       -3.1 [-9.8,+3.6]
+  all   teleport - normal                  194   -0.069 [-0.167,+0.015]       +1.0 [-1.0,+3.1]       +2.6 [-1.0,+6.2]
+  all   teleport - normal [equal rows]     191   -0.064 [-0.161,+0.017]       +1.0 [-1.0,+3.1]       +2.1 [-1.6,+5.8]
+  all   teleport - teleport_donor          193   -0.128 [-0.247,-0.026]       +2.1 [+0.5,+4.1]       +3.1 [-1.6,+7.8]
+  all   fact_in_window - normal            194   -1.906 [-2.213,-1.614]    +20.6 [+14.9,+26.8]    +34.0 [+26.8,+41.2]
+  all   fact_in_window - normal [len-matched]   194   -1.906 [-2.184,-1.626]    +20.6 [+14.4,+26.8]    +34.0 [+26.3,+41.2]
+  all   normal - nocarry                   200   -0.484 [-0.613,-0.368]       +0.0 [-2.0,+2.0]      -3.5 [-10.0,+3.0]
+
+HOW TO READ  (delta = A - B; dNLL < 0 and dTop1 > 0 both mean A is better)
+  1. fact_in_window top-1 vs chance: ~chance => the CAPABILITY FLOOR binds --
+     the model cannot answer even with the fact in its window, and no memory
+     can win this task at this model scale.  Stop here if so.
+  2. teleport - teleport_donor: ~0 => the carried CONTENT is not used (WRITE
+     or READ failure: the fact never entered the carry, or the question chunk
+     cannot use it).  dNLL < 0 => information transfers when retention is
+     removed from the path.
+  3. teleport - normal: dNLL << 0 (teleport >> normal) => RETENTION loss: the
+     fact was written, then gated away over the intervening chunks.  Exactly 0
+     at dist 1 by construction.  Use the [equal rows] line when the source
+     chunk sits inside the first lap (gate_fill=grow: fewer carried columns).
+  4. normal - nocarry: the carry's total effect, content AND columns -- not a
+     content effect (that is 2).
+  dist = question chunk - latest carried fact chunk; dist 0 = every
+  supporting fact already in the question window.  laps = dist / 4.
+
+HEALTH  mean gold NLL (normal) 5.210 nats/tok vs ln(vocab) 11.52: margin +6.31   (ok)
+NOTE    the benchmark's gold_in_final_window is true for 980/1600 items here, but the gold word is in the SUFFIX DEMOS for 832 and a supporting fact is actually in the window for 440.  Use dist, not gold_in_final_window.
+SELF    teleport==normal at dist 1: max |d cand NLL| = 0.00e+00 over 343 items
+SELF    normal vs nocarry: max |d cand NLL| = 7.703 over 1600 items (must be > 0)
+DONORS  tiers {'0': 1399, '1': 13}; no compatible donor for 1 items
+FIW     fact_in_window on 1413 dist>=1 items; 0 of them EXTENDED the window (no filler to trade; see [len-matched])
+SKIPS   qa1/2k: fact_straddles_chunk=4; qa1/4k: fact_straddles_chunk=1; qa1/8k: fact_straddles_chunk=4; qa1/16k: fact_straddles_chunk=1; qa2/2k: fact_straddles_chunk=6; qa2/4k: fact_straddles_chunk=3; qa2/8k: fact_straddles_chunk=3; qa2/16k: fact_straddles_chunk=4
+
+TIMING  seconds per item, mean (float32, NVIDIA H200)
+    2k: chain=0.538, pmi_nocontext=0.206, normal=0.487, nocarry=0.343, teleport=0.481, teleport_donor=0.482, fact_in_window=0.490  | TOTAL 2.82 s/item
+    4k: chain=0.923, pmi_nocontext=0.207, normal=0.832, nocarry=0.631, teleport=0.827, teleport_donor=0.827, fact_in_window=0.837  | TOTAL 4.63 s/item
+    8k: chain=1.976, pmi_nocontext=0.207, normal=0.853, nocarry=0.649, teleport=0.855, teleport_donor=0.854, fact_in_window=0.857  | TOTAL 5.99 s/item
+   16k: chain=4.218, pmi_nocontext=0.208, normal=0.853, nocarry=0.651, teleport=0.855, teleport_donor=0.855, fact_in_window=0.856  | TOTAL 8.37 s/item
+
+wrote eval_results/pm/cortex-final/step_38146_T8/dissect/results.json and eval_results/pm/cortex-final/step_38146_T8/dissect/items.jsonl (10067s total)
+
+--- [ref_cortex] P1-P5 read probe: qa1 2k-16k (8 x 512, T 8)  (15:49:47)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 71.89it/s]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 5 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-5b/cortex-final/checkpoint_38146/chkpt.pt: 0 missing / 0 unexpected keys
+[arm] PrefixGatedBuffer n_vec=16 n_slots=64 dual=True hidden=2048
+[2k] 200 items  (519s)
+[4k] 200 items  (1172s)
+[8k] 200 items  (2056s)
+[16k] 200 items  (3391s)
+
+== fact probe: 800 qa1 items, chance 0.167 ==
+  text_bag           acc 0.424  (n=800, majority 0.179, l2=0.001)
+  e_write            acc 0.307  (n=800, majority 0.179, l2=0.0001)
+  shuffled_e_write   acc 0.186  (n=800, majority 0.179, l2=0.0001)
+  e_slot             acc 0.319  (n=800, majority 0.179, l2=0.0001)
+  shuffled_e_slot    acc 0.203  (n=800, majority 0.179, l2=0.001)
+  final_e            acc 0.158  (n=800, majority 0.179, l2=0.01)
+  e_prev             acc 0.179  (n=766, majority 0.184, l2=0.1)
+  z_write            acc 0.235  (n=800, majority 0.179, l2=0.0001)
+  z_slot             acc 0.306  (n=800, majority 0.179, l2=0.01)
+  shuffled_z_slot    acc 0.204  (n=800, majority 0.179, l2=0.01)
+  final_z            acc 0.152  (n=800, majority 0.179, l2=0.01)
+  z_prev             acc 0.154  (n=766, majority 0.184, l2=0.1)
+  survival e: provenance valid=False (min cos 0.4200)
+     dist    1: 13.8/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 14.8/16 fact rows left, any 1.00  (n=328)
+     dist  5-8: 1.2/16 fact rows left, any 0.36  (n=177)
+     dist   9+: 0.3/16 fact rows left, any 0.13  (n=139)
+  survival z: provenance valid=False (min cos 0.5752)
+     dist    1: 14.2/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 14.1/16 fact rows left, any 1.00  (n=328)
+     dist  5-8: 1.3/16 fact rows left, any 0.52  (n=177)
+     dist   9+: 2.0/16 fact rows left, any 0.29  (n=139)
+  own - nocarry gold margin -0.490 [-0.608, -0.374] (negative = the carry helps)
+  swap e    shift +0.118 [+0.062, +0.176]  picks donor 0.170 (own carry 0.181)
+  swap z    shift -0.016 [-0.053, +0.021]  picks donor 0.172 (own carry 0.181)
+  swap both shift +0.089 [+0.018, +0.159]  picks donor 0.172 (own carry 0.181)
+  skipped: {'fact_in_window': 182, 'fact_straddles_chunk': 12}
+
+== read probe: 0 items with a donor, the fact in the window and a surviving fact row ==
+  R = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]
+  own             all:       n/a (n=0)   1:       n/a (n=0)   2-4:       n/a (n=0)   5-8:       n/a (n=0)   9+:       n/a (n=0)
+  paired fact_distract: R n/a vs fact_neutral n/a on the 0 items holding that class of row
+  paired fact_conflict: R n/a vs fact_neutral n/a on the 0 items holding that class of row
+  locate (last prompt token; lift 1 = uniform), top blocks by carry mass:
+  read-site lift {'E': None, 'Z': None} over 12 sites
+  skips: {'provenance_invalid': 800}
+  READING (provisional, plan thresholds {'LOCATE_LIFT': 2.0, 'R_LOW': 0.3, 'R_JUMP': 0.2, 'NEUTRAL_GAP': 0.15, 'CONFLICT_DROP': 0.15}):
+    UNDECIDED: a condition is missing (oracle_attn / fact_neutral / own)
+-> eval_results/pm/cortex-final/step_38146_T8/read_probe  (6248s)
+
+=== pm_read ref_cortex (PHASE0) finished rc=0 (17:34:05) -> eval_results/pm/cortex-final/step_38146_T8 ===
+---------------------------------------
+Begin Slurm Epilog: Nov-29-2026 17:34:05
+Job ID:        16335786
+Array Job ID:  16335786_6
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=1-12:19:28,vmem=0,walltime=04:32:26,mem=29651896K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-03-020-18-0
+---------------------------------------
