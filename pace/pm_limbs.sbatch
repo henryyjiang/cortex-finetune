@@ -438,10 +438,14 @@ fi
 # ===== THE GATE: did this limb run ITS OWN condition? ======================
 # Reads the MEASURED diagnostics, never the flags (the e_carry_read lesson).
 # Every check is j5_joint.sbatch's, re-keyed for these limbs.
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$V2_AGE_PRIOR" "$V2_PAIRING" "$XB_FRAC" <<'GATE'
+# babi limbs and RESUME_PATH links load a beta that already trained (v2-long ended
+# 0.250 -> 0.264; job 16397263_9 failed on it), so there is no init to check.
+BETA0=$V2_AGE_PRIOR
+{ [ -n "$IS_BABI" ] || [ -n "$RESUME_PATH" ]; } && BETA0=inherited
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
-e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), float(sys.argv[7]), sys.argv[8]
+e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), sys.argv[7], sys.argv[8]
 try:
     rows = [json.loads(l) for l in open(path) if l.strip()]
 except FileNotFoundError:
@@ -563,7 +567,7 @@ if limb in ("v2capwarm", "babi", "babi_age", "babi_xb"):
                              f"replace {vals(f'v2_replace_rate_{ch}')[-1]:.3f}")
         lo, ap = vals("v2_learned_over_age"), vals("v2_age_prior")
         # beta is learned, but slowly (1.000 -> 0.990 over 2,000 updates)
-        if ap and abs(ap[0] - beta0) > 0.05 * beta0:
+        if ap and beta0 != "inherited" and abs(ap[0] - float(beta0)) > 0.05 * float(beta0):
             fails.append(f"v2_age_prior starts at {ap[0]:.3f}, expected {beta0}: "
                          "V2_AGE_PRIOR never reached the graft")
         if lo and ap:
