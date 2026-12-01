@@ -1,0 +1,342 @@
+---------------------------------------
+Begin Slurm Prolog: Nov-30-2026 20:01:13
+Job ID:    16397269
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+=== pm_read | babi_ctrl | cortex-pm/pm-babi_ctrl/checkpoint_40146 -> eval_results/pm/limbs/pm-babi_ctrl ===
+    commit: 8cde310
+
+--- [babi_ctrl] val NLL pg19  (20:01:16)
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.87s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:01<00:00,  1.02it/s]
+[load] overlaid cortex-pm/pm-babi_ctrl/checkpoint_40146/chkpt.pt: 0 missing / 0 unexpected keys
+[val_nll] memory=NO (control path)  carry=off
+  50 samples
+  100 samples
+  150 samples
+  200 samples
+  250 samples
+  300 samples
+  350 samples
+  400 samples
+
+=== val NLL | pm-babi_ctrl/pg19 ===
+    pack data/pg19_olmo_validation_len4096_strided   400 rows   T=8  n_chunks=8
+    window               NLL                  95% CI
+    all               2.8539        [2.8048, 2.9041]
+    chunk1 (no carry)    2.8681        [2.7900, 2.9576]
+    chunks 2+         2.8518        [2.7989, 2.9019]
+    per chunk: 1:2.868  2:2.906  3:2.844  4:2.859  5:2.827  6:2.863  7:2.865  8:2.800
+    chance margin 8.663 nats (mean 2.854 vs ln(vocab) 11.516)
+
+    wrote eval_results/pm/limbs/pm-babi_ctrl/val_nll_pg19.json
+
+--- [babi_ctrl] MC suite (single forward: the chunk-1 tax on benchmarks)  (20:14:02)
+Loading checkpoint: cortex-pm/pm-babi_ctrl/checkpoint_40146
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:22<00:22, 22.37s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:22<00:00,  9.30s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:22<00:00, 11.26s/it]
+Using the latest cached version of the dataset since Rowan/hellaswag couldn't be found on the Hugging Face Hub (offline mode is enabled).
+Found the latest cached dataset configuration 'default' at /storage/home/hcoda1/3/hjiang420/scratch/hf_cache/datasets/Rowan___hellaswag/default/0.0.0/218ec52e09a7e7462a5400043bb9a69a41d06b76 (last modified on Fri Jul 10 21:28:18 2026).
+Using the latest cached version of the dataset since allenai/winogrande couldn't be found on the Hugging Face Hub (offline mode is enabled).
+Found the latest cached dataset configuration 'winogrande_xl' at /storage/home/hcoda1/3/hjiang420/scratch/hf_cache/datasets/allenai___winogrande/winogrande_xl/0.0.0/01e74176c63542e6b0bcb004dcdea22d94fb67b5 (last modified on Fri Jul 10 21:28:20 2026).
+Using the latest cached version of the dataset since allenai/ai2_arc couldn't be found on the Hugging Face Hub (offline mode is enabled).
+Found the latest cached dataset configuration 'ARC-Easy' at /storage/home/hcoda1/3/hjiang420/scratch/hf_cache/datasets/allenai___ai2_arc/ARC-Easy/0.0.0/210d026faf9955653af8916fad021475a3f00453 (last modified on Fri Jul 10 21:28:21 2026).
+Using the latest cached version of the dataset since allenai/ai2_arc couldn't be found on the Hugging Face Hub (offline mode is enabled).
+Found the latest cached dataset configuration 'ARC-Challenge' at /storage/home/hcoda1/3/hjiang420/scratch/hf_cache/datasets/allenai___ai2_arc/ARC-Challenge/0.0.0/210d026faf9955653af8916fad021475a3f00453 (last modified on Fri Jul 10 21:28:22 2026).
+Using the latest cached version of the dataset since ybisk/piqa couldn't be found on the Hugging Face Hub (offline mode is enabled).
+Found the latest cached dataset configuration 'default' at /storage/home/hcoda1/3/hjiang420/scratch/hf_cache/datasets/ybisk___piqa/default/0.0.0/142c51238b3ca2bc61e9a075913871b8b600e8e1 (last modified on Fri Jul 10 21:28:23 2026).
+[load] overlaid cortex-pm/pm-babi_ctrl/checkpoint_40146/chkpt.pt: 0 missing / 0 unexpected keys
+T=8  tasks=['hellaswag', 'winogrande', 'arc_easy', 'arc_challenge', 'piqa']
+
+=======================================================
+Task: hellaswag
+=======================================================
+  [hellaswag] 200/10042  acc=0.4850
+  [hellaswag] 400/10042  acc=0.4750
+  [hellaswag] 600/10042  acc=0.4983
+  [hellaswag] 800/10042  acc=0.5138
+  [hellaswag] 1000/10042  acc=0.5010
+  [hellaswag] 1200/10042  acc=0.5167
+  [hellaswag] 1400/10042  acc=0.5121
+  [hellaswag] 1600/10042  acc=0.5044
+  [hellaswag] 1800/10042  acc=0.5072
+  [hellaswag] 2000/10042  acc=0.5035
+  [hellaswag] 2200/10042  acc=0.5055
+  [hellaswag] 2400/10042  acc=0.5096
+  [hellaswag] 2600/10042  acc=0.5119
+  [hellaswag] 2800/10042  acc=0.5114
+  [hellaswag] 3000/10042  acc=0.5173
+  [hellaswag] 3200/10042  acc=0.5172
+  [hellaswag] 3400/10042  acc=0.5229
+  [hellaswag] 3600/10042  acc=0.5294
+  [hellaswag] 3800/10042  acc=0.5376
+  [hellaswag] 4000/10042  acc=0.5417
+  [hellaswag] 4200/10042  acc=0.5479
+  [hellaswag] 4400/10042  acc=0.5539
+  [hellaswag] 4600/10042  acc=0.5574
+  [hellaswag] 4800/10042  acc=0.5585
+  [hellaswag] 5000/10042  acc=0.5648
+  [hellaswag] 5200/10042  acc=0.5681
+  [hellaswag] 5400/10042  acc=0.5730
+  [hellaswag] 5600/10042  acc=0.5766
+  [hellaswag] 5800/10042  acc=0.5802
+  [hellaswag] 6000/10042  acc=0.5845
+  [hellaswag] 6200/10042  acc=0.5860
+  [hellaswag] 6400/10042  acc=0.5884
+  [hellaswag] 6600/10042  acc=0.5908
+  [hellaswag] 6800/10042  acc=0.5922
+  [hellaswag] 7000/10042  acc=0.5933
+  [hellaswag] 7200/10042  acc=0.5940
+  [hellaswag] 7400/10042  acc=0.5961
+  [hellaswag] 7600/10042  acc=0.5967
+  [hellaswag] 7800/10042  acc=0.6006
+  [hellaswag] 8000/10042  acc=0.6021
+  [hellaswag] 8200/10042  acc=0.6038
+  [hellaswag] 8400/10042  acc=0.6055
+  [hellaswag] 8600/10042  acc=0.6062
+  [hellaswag] 8800/10042  acc=0.6074
+  [hellaswag] 9000/10042  acc=0.6082
+  [hellaswag] 9200/10042  acc=0.6108
+  [hellaswag] 9400/10042  acc=0.6122
+  [hellaswag] 9600/10042  acc=0.6132
+  [hellaswag] 9800/10042  acc=0.6126
+  [hellaswag] 10000/10042  acc=0.6149
+  hellaswag: 6174/10042 = 0.6148
+
+=======================================================
+Task: winogrande
+=======================================================
+  [winogrande] 200/1267  acc=0.6300
+  [winogrande] 400/1267  acc=0.6100
+  [winogrande] 600/1267  acc=0.5833
+  [winogrande] 800/1267  acc=0.5713
+  [winogrande] 1000/1267  acc=0.5620
+  [winogrande] 1200/1267  acc=0.5667
+  winogrande: 721/1267 = 0.5691
+
+=======================================================
+Task: arc_easy
+=======================================================
+  [arc_easy] 200/570  acc=0.4850
+  [arc_easy] 400/570  acc=0.4950
+  arc_easy: 292/570 = 0.5123
+
+=======================================================
+Task: arc_challenge
+=======================================================
+  [arc_challenge] 200/299  acc=0.3600
+  arc_challenge: 104/299 = 0.3478
+
+=======================================================
+Task: piqa
+=======================================================
+  [piqa] 200/1838  acc=0.7400
+  [piqa] 400/1838  acc=0.7350
+  [piqa] 600/1838  acc=0.7400
+  [piqa] 800/1838  acc=0.7338
+  [piqa] 1000/1838  acc=0.7440
+  [piqa] 1200/1838  acc=0.7425
+  [piqa] 1400/1838  acc=0.7364
+  [piqa] 1600/1838  acc=0.7419
+  [piqa] 1800/1838  acc=0.7417
+  piqa: 1365/1838 = 0.7427
+
+Task                Correct    Total      Acc
+---------------------------------------------
+hellaswag              6174    10042   0.6148
+winogrande              721     1267   0.5691
+arc_easy                292      570   0.5123
+arc_challenge           104      299   0.3478
+piqa                   1365     1838   0.7427
+
+Results saved → eval_results/pm/limbs/pm-babi_ctrl/mc
+
+--- [babi_ctrl] BABILong qa1 qa2 qa3, 1k-32k (8 x 512, T 8)  (20:43:23)
+Loading checkpoint: cortex-pm/pm-babi_ctrl/checkpoint_40146
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [03:20<03:20, 200.49s/it]Loading checkpoint shards: 100%|██████████| 2/2 [03:55<00:00, 103.10s/it]Loading checkpoint shards: 100%|██████████| 2/2 [03:55<00:00, 117.70s/it]
+[load] overlaid cortex-pm/pm-babi_ctrl/checkpoint_40146/chkpt.pt: 0 missing / 0 unexpected keys
+T=8  tasks=['qa1', 'qa2', 'qa3']  num_chunks=8  passes_per_chunk=1  ccot_passes=0  no_carry=False
+
+--- qa1 ---
+  [qa1/1k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/1k] 50 examples processed...
+  [qa1/1k] 100 examples processed...
+  [qa1/1k] 150 examples processed...
+  [qa1/1k] 200 examples processed...
+  [qa1/1k] 250 examples processed...
+  [qa1/2k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/2k] 50 examples processed...
+  [qa1/2k] 100 examples processed...
+  [qa1/2k] 150 examples processed...
+  [qa1/2k] 200 examples processed...
+  [qa1/2k] 250 examples processed...
+  [qa1/4k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/4k] 50 examples processed...
+  [qa1/4k] 100 examples processed...
+  [qa1/4k] 150 examples processed...
+  [qa1/4k] 200 examples processed...
+  [qa1/4k] 250 examples processed...
+  [qa1/8k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/8k] 50 examples processed...
+  [qa1/8k] 100 examples processed...
+  [qa1/8k] 150 examples processed...
+  [qa1/8k] 200 examples processed...
+  [qa1/8k] 250 examples processed...
+  [qa1/16k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/16k] 50 examples processed...
+  [qa1/16k] 100 examples processed...
+  [qa1/16k] 150 examples processed...
+  [qa1/16k] 200 examples processed...
+  [qa1/16k] 250 examples processed...
+  [qa1/32k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa1/32k] 50 examples processed...
+  [qa1/32k] 100 examples processed...
+  [qa1/32k] 150 examples processed...
+  [qa1/32k] 200 examples processed...
+  [qa1/32k] 250 examples processed...
+  Bucket        Correct    Total      Acc
+  ----------------------------------------
+  1k                 58      250    0.232
+  2k                 84      250    0.336
+  4k                 89      250    0.356
+  8k                 75      250    0.300
+  16k                58      250    0.232
+  32k                59      250    0.236
+
+--- qa2 ---
+  [qa2/1k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/1k] 50 examples processed...
+  [qa2/1k] 100 examples processed...
+  [qa2/1k] 150 examples processed...
+  [qa2/1k] 200 examples processed...
+  [qa2/1k] 250 examples processed...
+  [qa2/2k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/2k] 50 examples processed...
+  [qa2/2k] 100 examples processed...
+  [qa2/2k] 150 examples processed...
+  [qa2/2k] 200 examples processed...
+  [qa2/2k] 250 examples processed...
+  [qa2/4k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/4k] 50 examples processed...
+  [qa2/4k] 100 examples processed...
+  [qa2/4k] 150 examples processed...
+  [qa2/4k] 200 examples processed...
+  [qa2/4k] 250 examples processed...
+  [qa2/8k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/8k] 50 examples processed...
+  [qa2/8k] 100 examples processed...
+  [qa2/8k] 150 examples processed...
+  [qa2/8k] 200 examples processed...
+  [qa2/8k] 250 examples processed...
+  [qa2/16k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/16k] 50 examples processed...
+  [qa2/16k] 100 examples processed...
+  [qa2/16k] 150 examples processed...
+  [qa2/16k] 200 examples processed...
+  [qa2/16k] 250 examples processed...
+  [qa2/32k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa2/32k] 50 examples processed...
+  [qa2/32k] 100 examples processed...
+  [qa2/32k] 150 examples processed...
+  [qa2/32k] 200 examples processed...
+  [qa2/32k] 250 examples processed...
+  Bucket        Correct    Total      Acc
+  ----------------------------------------
+  1k                 25      250    0.100
+  2k                 54      250    0.216
+  4k                 53      250    0.212
+  8k                 53      250    0.212
+  16k                45      250    0.180
+  32k                34      250    0.136
+
+--- qa3 ---
+  [qa3/1k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa3/1k] 50 examples processed...
+  [qa3/1k] 100 examples processed...
+  [qa3/1k] 150 examples processed...
+  [qa3/1k] 200 examples processed...
+  [qa3/1k] 250 examples processed...
+  [qa3/2k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa3/2k] 50 examples processed...
+  [qa3/2k] 100 examples processed...
+  [qa3/2k] 150 examples processed...
+  [qa3/2k] 200 examples processed...
+  [qa3/2k] 250 examples processed...
+  [qa3/4k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa3/4k] 50 examples processed...
+  [qa3/4k] 100 examples processed...
+  [qa3/4k] 150 examples processed...
+  [qa3/4k] 200 examples processed...
+  [qa3/4k] 250 examples processed...
+  [qa3/8k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa3/8k] 50 examples processed...
+  [qa3/8k] 100 examples processed...
+  [qa3/8k] 150 examples processed...
+  [qa3/8k] 200 examples processed...
+  [qa3/8k] 250 examples processed...
+  [qa3/16k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa3/16k] 50 examples processed...
+  [qa3/16k] 100 examples processed...
+  [qa3/16k] 150 examples processed...
+  [qa3/16k] 200 examples processed...
+  [qa3/16k] 250 examples processed...
+  [qa3/32k] 6 candidates (chance 16.7%): bathroom, bedroom, garden, hallway, kitchen, office
+  [qa3/32k] 50 examples processed...
+  [qa3/32k] 100 examples processed...
+  [qa3/32k] 150 examples processed...
+  [qa3/32k] 200 examples processed...
+  [qa3/32k] 250 examples processed...
+  Bucket        Correct    Total      Acc
+  ----------------------------------------
+  1k                 24      250    0.096
+  2k                 41      250    0.164
+  4k                 42      250    0.168
+  8k                 30      250    0.120
+  16k                30      250    0.120
+  32k                25      250    0.100
+
+Per-example records → eval_results/pm/limbs/pm-babi_ctrl/babilong/records.jsonl
+
+Results saved → eval_results/pm/limbs/pm-babi_ctrl/babilong
+
+--- [babi_ctrl] LongMemEval (all, 8 x 512, T 8)  (21:38:46)
+Loading checkpoint: cortex-pm/pm-babi_ctrl/checkpoint_40146
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [08:43<08:43, 523.11s/it]Loading checkpoint shards: 100%|██████████| 2/2 [09:16<00:00, 235.15s/it]Loading checkpoint shards: 100%|██████████| 2/2 [09:16<00:00, 278.34s/it]
+[load] overlaid cortex-pm/pm-babi_ctrl/checkpoint_40146/chkpt.pt: 0 missing / 0 unexpected keys
+T=8
+  50 examples processed...
+  100 examples processed...
+  150 examples processed...
+  200 examples processed...
+  250 examples processed...
+  300 examples processed...
+  350 examples processed...
+  400 examples processed...
+  450 examples processed...
+  500 examples processed...
+
+Per-example records → eval_results/pm/limbs/pm-babi_ctrl/longmemeval/records.jsonl
+
+  Bucket            Correct    Total      Acc
+  --------------------------------------------
+  ≤50sess                15      272    0.055
+  >50sess                16      228    0.070
+
+Results saved → eval_results/pm/limbs/pm-babi_ctrl/longmemeval
+
+=== pm_read babi_ctrl (gate battery) finished rc=0 (22:00:19) -> eval_results/pm/limbs/pm-babi_ctrl ===
+---------------------------------------
+Begin Slurm Epilog: Nov-30-2026 22:00:20
+Job ID:        16397269
+Array Job ID:  16397269_12
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=15:53:36,vmem=0,walltime=01:59:12,mem=33299564K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-03-019-14-0
+---------------------------------------

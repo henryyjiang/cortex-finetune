@@ -1,0 +1,27 @@
+{
+  "hellaswag": {
+    "correct": 6174,
+    "total": 10042,
+    "accuracy": 0.6148177653853814
+  },
+  "winogrande": {
+    "correct": 721,
+    "total": 1267,
+    "accuracy": 0.569060773480663
+  },
+  "arc_easy": {
+    "correct": 292,
+    "total": 570,
+    "accuracy": 0.512280701754386
+  },
+  "arc_challenge": {
+    "correct": 104,
+    "total": 299,
+    "accuracy": 0.34782608695652173
+  },
+  "piqa": {
+    "correct": 1365,
+    "total": 1838,
+    "accuracy": 0.7426550598476604
+  }
+}
