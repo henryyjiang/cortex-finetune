@@ -236,3 +236,17 @@ def test_the_readout_scores_v2capwarm_as_it_trained_and_pm_both_the_same_way():
     assert '[ "$LIMB" = "v2capwarm" ] && depth_babilong' in r
     assert 'if [ "${COMPARE_ONLY:-}" = "1" ]; then' in r
     assert r.index("depth_babilong() {") < r.index('if [ "${COMPARE_ONLY:-}" = "1" ]; then')
+
+
+def test_gate_row_7_content_runs_on_the_babi_limbs_at_any_T():
+    """The Z row (read_fix_plan_20261116 row 7): CONTENT_ONLY must be reachable
+    on the babi limbs, whose battery exits before [10]'s CONTENT_ONLY, and each
+    T-sweep point must land in its own dir while T 8 keeps the plain names."""
+    r = open(os.path.join(ROOT, "pace/pm_limb_readout.sbatch"), encoding="utf-8").read()
+    babi = r[r.index('if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then'):]
+    assert babi.index('if [ "${CONTENT_ONLY:-}" = "1" ]; then') < babi.index('step "val NLL pg19"')
+    assert r.index("content_tests() {") < r.index('if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then')
+    ct = r[r.index("content_tests() {"):r.index("mc_suite() {")]
+    assert ct.count("|babi|babi_age|babi_xb|babi_distill)") == 2     # Z and E content
+    assert '[ "$T" = "8" ] || TT="_T$T"' in ct
+    assert ct.count('_content$TT"') == 3

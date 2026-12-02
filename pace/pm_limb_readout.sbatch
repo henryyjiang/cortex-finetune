@@ -32,6 +32,23 @@
 #         into eval_results/pm/limbs/pm-v2capwarm-stfix (any limb, any suffix).
 #         CONTENT_ONLY=1 on [10]: ONLY z_content/ + e_content/ (~1.2 h), for
 #         the original v2capwarm, whose first read-out ran without them.
+#     CONTENT_ONLY=1 on the babi limbs [11]/[13]/[14]/[15] (2026-12-02): gate
+#         row 7 (read_fix_plan_20261116.md, the Z row).  (a) is z_content/ at
+#         T 8; (c) is the T-sweep: --export=ALL,CONTENT_ONLY=1,T=1 / 4 / 8 / 16,
+#         one job each, written to z_content_T<T>/ + e_content_T<T>/ (T 8 keeps
+#         the plain names).  ~0.3 / 0.7 / 1.2 / 2.4 h.
+#         PRE-REGISTERED 2026-12-02, before any babi_xb / babi_distill result
+#         and before any Z content run on a babi limb (full text: Cortex Refs/
+#         read_fix_plan_20261116.md, Phase 2 row 7).  Per PG-19 row:
+#         Z_c(T) = NLL(E1Z0) - NLL(E1Z1), E_c(T) = NLL(E0Z1) - NLL(E1Z1), donor nulls.
+#           (a) mean Z_c(8) >= 0.05 nats, 95% CI above 0.  [v2-long: +0.107]
+#           (b) reported, not required: read_probe Z-only swap >= 0.10 nats, CI
+#               above 0, and (swap both - swap E) CI above 0.  [babi: +0.023, +0.009]
+#           (c) paired Z_c(8) - Z_c(4) CI above 0, AND paired
+#               [Z_c(8) - Z_c(4)] - [E_c(8) - E_c(4)] CI above 0.  T 1 = null, T 16
+#               reported (plateau or rise both fit).
+#         Row 7 = (a) AND (c); a fail re-plans the latent integration before
+#         any retrain, whatever rows 1-6 say.
 #         REST_ONLY=1 on [10]: ONLY depth/ + babilong/ then mc/ (~3-4.5 h), for
 #         a read-out the wall cut off after content.
 #     [13] babi_age / [14] babi_xb (pm_limbs --array=11 / 12): the same battery,
@@ -185,24 +202,28 @@ depth_babilong() {
         --out_dir "$RES/babilong" || RC_ALL=$?
 }
 content_tests() {
+# T 8 keeps the plain names (every content dir on record is T 8); a T-sweep
+# point (gate row 7c) gets its own dir so the runs cannot overwrite each other.
+local TT=""
+[ "$T" = "8" ] || TT="_T$T"
 case "$LIMB" in
-    both|edrop|recall|lownorm|v2capwarm)
-        step "Z content (E on)"
+    both|edrop|recall|lownorm|v2capwarm|babi|babi_age|babi_xb|babi_distill)
+        step "Z content (E on, T $T)"
         python evals/eval_carry_2x2.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
             --data "$PG19_VAL" --n_chunks 8 --T "$T" --max_examples 400 --dtype float32 \
-            --z_null donor --cells E1Z1,E1Z0 --out_dir "$RES/z_content" || RC_ALL=$? ;;
+            --z_null donor --cells E1Z1,E1Z0 --out_dir "$RES/z_content$TT" || RC_ALL=$? ;;
     zonly)
         step "Z content (E off: the limb's own cell)"
         python evals/eval_carry_2x2.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
             --data "$PG19_VAL" --n_chunks 8 --T "$T" --max_examples 400 --dtype float32 \
-            --z_null donor --cells E0Z1,E0Z0 --out_dir "$RES/z_content" || RC_ALL=$? ;;
+            --z_null donor --cells E0Z1,E0Z0 --out_dir "$RES/z_content$TT" || RC_ALL=$? ;;
 esac
 case "$LIMB" in
-    both|eonly|edrop|recall|lownorm|v2capwarm)
-        step "E content"
+    both|eonly|edrop|recall|lownorm|v2capwarm|babi|babi_age|babi_xb|babi_distill)
+        step "E content (T $T)"
         python evals/eval_carry_2x2.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
             --data "$PG19_VAL" --n_chunks 8 --T "$T" --max_examples 400 --dtype float32 \
-            --e_null donor --cells E1Z1,E0Z1 --out_dir "$RES/e_content" || RC_ALL=$? ;;
+            --e_null donor --cells E1Z1,E0Z1 --out_dir "$RES/e_content$TT" || RC_ALL=$? ;;
 esac
 }
 mc_suite() {
@@ -276,6 +297,14 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
             --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
             --T "$T" --read_probe --out_dir "$RES/read_probe_$STOP" || RC_ALL=$?
         echo "=== pm_read $LIMB (GATE_MID) finished rc=$RC_ALL -> $RES ==="
+        exit $RC_ALL
+    fi
+    # Gate row 7 (the Z row): content tests only, at this T.  Here, not with
+    # [10]'s CONTENT_ONLY below: the babi battery exits before reaching it.
+    if [ "${CONTENT_ONLY:-}" = "1" ]; then
+        [ -n "$IS_BABI" ] || { echo "CONTENT_ONLY=1 needs a memory limb (--array=11,13,14,15)"; exit 1; }
+        content_tests
+        echo "=== pm_read $LIMB (CONTENT_ONLY, T $T) finished rc=$RC_ALL -> $RES ==="
         exit $RC_ALL
     fi
     EXPECT=""
