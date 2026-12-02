@@ -1,0 +1,100 @@
+{
+  "cortex-pm": {
+    "qa1": {
+      "1k": {
+        "correct": 104,
+        "total": 250,
+        "accuracy": 0.416
+      },
+      "2k": {
+        "correct": 110,
+        "total": 250,
+        "accuracy": 0.44
+      },
+      "4k": {
+        "correct": 116,
+        "total": 250,
+        "accuracy": 0.464
+      },
+      "8k": {
+        "correct": 95,
+        "total": 250,
+        "accuracy": 0.38
+      },
+      "16k": {
+        "correct": 80,
+        "total": 250,
+        "accuracy": 0.32
+      },
+      "32k": {
+        "correct": 65,
+        "total": 250,
+        "accuracy": 0.26
+      }
+    },
+    "qa2": {
+      "1k": {
+        "correct": 60,
+        "total": 250,
+        "accuracy": 0.24
+      },
+      "2k": {
+        "correct": 79,
+        "total": 250,
+        "accuracy": 0.316
+      },
+      "4k": {
+        "correct": 75,
+        "total": 250,
+        "accuracy": 0.3
+      },
+      "8k": {
+        "correct": 68,
+        "total": 250,
+        "accuracy": 0.272
+      },
+      "16k": {
+        "correct": 74,
+        "total": 250,
+        "accuracy": 0.296
+      },
+      "32k": {
+        "correct": 61,
+        "total": 250,
+        "accuracy": 0.244
+      }
+    },
+    "qa3": {
+      "1k": {
+        "correct": 25,
+        "total": 250,
+        "accuracy": 0.1
+      },
+      "2k": {
+        "correct": 29,
+        "total": 250,
+        "accuracy": 0.116
+      },
+      "4k": {
+        "correct": 35,
+        "total": 250,
+        "accuracy": 0.14
+      },
+      "8k": {
+        "correct": 30,
+        "total": 250,
+        "accuracy": 0.12
+      },
+      "16k": {
+        "correct": 22,
+        "total": 250,
+        "accuracy": 0.088
+      },
+      "32k": {
+        "correct": 30,
+        "total": 250,
+        "accuracy": 0.12
+      }
+    }
+  }
+}
