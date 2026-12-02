@@ -275,7 +275,7 @@ class TestTrainPyCarriesIt:
     def test_the_weights_come_from_the_shared_helper(self):
         s = _read("train.py")
         assert "chunk_loss_weights(" in s
-        assert "window.append(out[\"loss\"] * chunk_w[gi])" in s
+        assert "window.append(loss_g * chunk_w[gi])" in s
 
     def test_the_last_window_is_flushed_and_the_total_returned(self):
         s = _read("train.py")

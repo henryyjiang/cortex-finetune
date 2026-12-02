@@ -141,7 +141,7 @@ def test_lownorm_moves_both_channels_and_is_read_as_itself():
     """A lownorm limb that lost either flag would train (or be scored as) a
     half-rescaled carry under the limb's name."""
     s = open(os.path.join(ROOT, "pace/pm_limbs.sbatch"), encoding="utf-8").read()
-    assert "LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb)" in s
+    assert "LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb babi_distill)" in s
     assert '[ "$LIMB" = "lownorm" ] && ZNORM_TARGET=$LOWNORM_TARGET' in s
     assert "--cortex.e_read_norm_target $LOWNORM_TARGET" in s
     # the switch must precede the ARM_ARGS line that consumes ZNORM_TARGET

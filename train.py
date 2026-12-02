@@ -31,6 +31,8 @@ from cortex_memory.health import training_diag
 from recipe_utils import (
     chunk_loss_weights,
     control_has_memory,
+    distill_kl,
+    distill_teacher_logprobs,
     fast_forward_indices,
     reduce_chunk_losses,
     resolve_warmup_steps,
@@ -417,6 +419,11 @@ class CLISettings:
             # carry_xbatch_frac = L1+contrast (training-only crossbatch swap).
             carry_age_pos=False,
             carry_xbatch_frac=0.0,
+            # L2 `distill` (second wave): loss_g += distill_lambda *
+            # KL(teacher || student), teacher = the same weights on
+            # [chunk g-1 | chunk g] with the carry that entered g-1
+            # (recipe_utils.distill_teacher_logprobs).  0 = off.
+            distill_lambda=0.0,
             # v2 (v2_buffer_handoff.md Part B), all typed for jsonargparse:
             #   v2_pairing           gated_v2 only: 'paired' = one keep/replace
             #                        score per row over E and Z together,
@@ -572,6 +579,12 @@ class CLISettings:
                     f"Use {replacement} for new runs.  (Evaluating an existing "
                     f"checkpoint that carries this flag still works — the graft "
                     f"builds the legacy buffer for the load path.)")
+        _dl = float(self.cortex["distill_lambda"])
+        assert _dl >= 0.0, f"cortex.distill_lambda must be >= 0; got {_dl}"
+        # the teacher skips its write with prefix_write=False, which only the
+        # prefix layout honours; a bolt-on buffer would merge on the side pass
+        assert _dl == 0.0 or self.cortex["prefix_memory"], (
+            "cortex.distill_lambda needs prefix memory (cortex.prefix_memory)")
         if self.cortex["prefix_memory"]:
             assert self.cortex["prefix_memory"] in ("accum", "gated", "gated_v2"), (
                 "cortex.prefix_memory must be '', 'accum', 'gated' or 'gated_v2'; "
@@ -1329,6 +1342,8 @@ def startup(cfg: CLISettings):
                    # rebuilt without it, the read sees every row at position 0
                    # and the tokens one bucket-count lower than it trained on.
                    "carry_age_pos", "carry_xbatch_frac",
+                   # L2: training-only, persisted as carry_dropout is.
+                   "distill_lambda",
                    # v2.  v2_pairing persists HARDEST: it sets the score heads'
                    # shapes, so an eval rebuilt at the default cannot load an
                    # `independent` limb.  The rest record the condition.
@@ -2347,6 +2362,7 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                 # geometry where it cannot apply never gets this far.
                 window_bwd = (bool(cfg.cortex["window_backward"])
                               and grad_chunks > 0 and not accum_on)
+                distill = float(cfg.cortex["distill_lambda"])     # L2; 0 = off
                 with model.no_sync() if is_accumulating and state["distributed"] else nullcontext():
                     # .contiguous(): torch.chunk/split return non-contiguous views
                     # and the model's loss does labels.view(-1), which requires
@@ -2370,14 +2386,19 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                     chunk_losses = []
                     chunk_tokens = []       # unmasked labels per kept chunk
                     n_ng = n_wg = 0
-                    if window_bwd:
+                    if window_bwd or distill:
                         # The row loss's weights, fixed before any chunk runs,
                         # so each window's share is known when it closes.
                         chunk_w = chunk_loss_weights(
                             [int((yc != -100).sum()) for yc in y_chunks],
                             mode=cfg.cortex["chunk_loss_reduction"])
+                    if window_bwd:
                         window = []         # w_i * loss_i, graph attached
                         total = None        # detached sum of flushed windows
+                    # distill: the carry that ENTERED chunk gi-1 (the teacher's),
+                    # and lambda * sum_g w_g KL_g, detached, subtracted at the end
+                    # so the LOGGED loss stays the CE and still pairs with babi's.
+                    m_prev_in, kl_off, kls = None, 0.0, []
                     for gi, (xc, yc) in enumerate(zip(x_chunks, y_chunks)):
                         # Stop-gradient horizon (AutoCompressor: predicting the
                         # adjacent segment suffices to learn compression).
@@ -2402,11 +2423,21 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                                 # detach the whole carry every grad_chunks
                                 # chunks = truncated BPTT with window N
                                 m_cross = m_cross.detach()
+                        # L2 teacher BEFORE the student, so the student's is the
+                        # last forward the diagnostics read; it writes nothing.
+                        t_logp = None
+                        if distill and gi and int((yc != -100).sum()):
+                            with torch.autocast(**cfg.amp_args):
+                                t_logp = distill_teacher_logprobs(
+                                    get_unwrapped_model_from_module(model),
+                                    x_chunks[gi - 1], xc, m_prev_in, num_steps, eos_id)
+                        m_prev_in = None if m_cross is None else m_cross.detach()
                         with torch.autocast(**cfg.amp_args):
                             out = model(xc, labels=yc, num_steps=num_steps,
                                         m_cross_in=m_cross, return_m_cross=True,
                                         eos_mask=(xc == eos_id) if eos_id is not None else None,
-                                        output_details=output_details)
+                                        output_details=output_details if t_logp is None
+                                        else dict(output_details, return_logits=True))
                         # .get(): when no cross-state is active (e.g. K=0 and
                         # ccot_direct=False) the model omits the m_cross field,
                         # so bracket-indexing would KeyError — carry None instead.
@@ -2416,13 +2447,21 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                         n_ng, n_wg = int(num_steps[0]), int(num_steps[1])
                         n_valid = int((yc != -100).sum())
                         if n_valid:                             # skip fully-masked chunks
+                            loss_g = out["loss"]
+                            if t_logp is not None:
+                                kl = distill_kl(out["logits"], t_logp, yc)
+                                loss_g = loss_g + distill * kl
+                                kls.append(float(kl))
+                                kl_off += distill * chunk_w[gi] * kls[-1]
                             if window_bwd:
-                                window.append(out["loss"] * chunk_w[gi])
+                                window.append(loss_g * chunk_w[gi])
                             else:
-                                chunk_losses.append(out["loss"])
+                                chunk_losses.append(loss_g)
                                 chunk_tokens.append(n_valid)
                     if warm_carry is not None:
                         warm_carry.end(warm_buf, m_cross)
+                    if kls:
+                        cortex_diag_state["distill_kl"] = sum(kls) / len(kls)
                     if window_bwd:
                         if cfg.cortex["diag_interval"] and m_cross is not None:
                             cortex_diag_state["carry"] = m_cross.detach()
@@ -2434,6 +2473,7 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                             # every chunk fully masked -- same guard as below
                             z = torch.zeros((), device=input_ids.device)
                             return z, z, n_ng, n_wg
+                        total = total - kl_off              # log the CE (0.0 without distill)
                         return total, total.exp(), n_ng, n_wg
                     if not chunk_losses:
                         # Every chunk fully label-masked (-100): unreachable with
@@ -2454,6 +2494,7 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                         chunk_losses, chunk_tokens,
                         mode=cfg.cortex["chunk_loss_reduction"])
                     (total / accumulation_steps).backward()
+                    total = total.detach() - kl_off         # log the CE (0.0 without distill)
                     return total.detach(), total.detach().exp(), n_ng, n_wg
 
             # NOT `use_memory AND cross_chunks > 1` (the pre-2026-09-14 form).
@@ -2598,6 +2639,10 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                                 if len(_v) == 2:    # independent: E and Z decide apart
                                     cortex_diag_row[_k + "_e"] = float(_v[0])
                                     cortex_diag_row[_k + "_z"] = float(_v[1])
+                        # measured, so pm_limbs' gate can prove L2 distill ran
+                        if float(cfg.cortex["distill_lambda"]) > 0:
+                            cortex_diag_row["distill_lambda"] = float(cfg.cortex["distill_lambda"])
+                            cortex_diag_row["distill_kl"] = cortex_diag_state.get("distill_kl")
                         if hasattr(_pre, "score_heads"):
                             cortex_diag_row["v2_n_units"] = len(_pre.score_heads)
                         if hasattr(_pre, "age_prior"):

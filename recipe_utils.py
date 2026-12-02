@@ -287,3 +287,62 @@ class WarmCarry:
     def stats(self) -> dict:
         n = max(self.n_rows, 1)
         return {"warm_share": self.n_warm / n, "warm_mean_depth": self.depth_sum / n}
+
+
+# ---------------------------------------------------------------------------
+# L2 `distill` (read_fix_plan_20261116 / probe_plan_20261129 Phase 1, second
+# wave): a read objective that needs no task data.  The teacher is the SAME
+# weights with the previous chunk verbatim in the window; the student is the
+# normal carry-only chunk.  loss_g = CE_g + distill_lambda * KL(teacher || student).
+# ---------------------------------------------------------------------------
+
+TEACHER_DETAILS = {"return_logits": True, "return_latents": False,
+                   "return_head": False, "return_stats": False}
+
+
+def distill_teacher_logprobs(model, x_prev: torch.Tensor, x_cur: torch.Tensor,
+                             m_in: Optional[torch.Tensor], num_steps,
+                             eos_id: Optional[int] = None) -> torch.Tensor:
+    """Teacher log-probs for x_cur's positions, [B, S_cur, V] fp32, no grad.
+
+    Input [x_prev | x_cur] (2 x 512 = 1,024 tokens, inside the base's trained
+    window) with m_in = the carry that ENTERED x_prev's chunk.  So the teacher
+    knows everything the student's carry can hold, plus chunk g-1 word for word:
+    the KL asks the read for what the verbatim chunk would have given.  A
+    teacher without the carry would know only chunk g-1 and would pull the
+    student AWAY from older rows -- the d 5-8 read Phase 1 found eroding.
+
+    prefix_write=False: no summary slots, so prefix_unpack never merges -- the
+    student's buffer state (ring pointer, v2 diagnostics) is untouched.  The
+    cortex goes to eval for the call so training-only carry noise (xbatch swap,
+    carry/E dropout) never reaches the teacher.  Call it under the training
+    autocast, BEFORE the student's forward of chunk g, so the student's is the
+    last forward the diagnostics read.  `model` must be unwrapped (no DDP).
+    """
+    x = torch.cat([x_prev, x_cur], dim=1)
+    cortex = getattr(model, "cortex", None)
+    was = cortex.training if cortex is not None else False
+    if cortex is not None:
+        cortex.eval()
+    try:
+        with torch.no_grad():
+            out = model(x, num_steps=num_steps, m_cross_in=m_in, prefix_write=False,
+                        eos_mask=(x == eos_id) if eos_id is not None else None,
+                        output_details=TEACHER_DETAILS)
+    finally:
+        if cortex is not None:
+            cortex.train(was)
+    return out["logits"][:, -x_cur.shape[1]:].float().log_softmax(-1)
+
+
+def distill_kl(student_logits: torch.Tensor, teacher_logp: torch.Tensor,
+               labels: torch.Tensor) -> torch.Tensor:
+    """KL(teacher || student), mean over the tokens the CE scores (labels != -100).
+
+    Same reduction as the model's own token-mean CE, so CE_g + lambda * KL_g
+    composes with reduce_chunk_losses / chunk_loss_weights unchanged.
+    """
+    m = labels != -100
+    s = student_logits.float().log_softmax(-1)[m]
+    return torch.nn.functional.kl_div(s, teacher_logp[m], log_target=True,
+                                      reduction="batchmean")

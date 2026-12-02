@@ -24,6 +24,7 @@
 #   sbatch --array=9-10 pace/pm_limbs.sbatch   [9] babi [10] babi_ctrl (added 2026-11-29)
 #   sbatch --array=11 pace/pm_limbs.sbatch     [11] babi_age  (L1+age, only if Phase 0 says ORDER)
 #   sbatch --array=12 pace/pm_limbs.sbatch     [12] babi_xb   (L1+contrast, only if ADDRESSING)
+#   sbatch --array=13 -t 8:00:00 pace/pm_limbs.sbatch   [13] babi_distill (L2, added 2026-12-01)
 #   babi_age  = babi + --cortex.carry_age_pos true: carried rows at RoPE position
 #               (4 - age rank), tokens up by 4, so older rows sit further away
 #               (SAM 2's temporal codes; the read-fix plan's L1+age).
@@ -31,8 +32,18 @@
 #               each carried row is swapped w.p. XB_FRAC for another micro-batch
 #               row's (another document's) -- Focused Transformer's crossbatch
 #               negatives, so the read has to tell its own rows from a stranger's.
-#   Both are read against babi (same branch, pack, seed: losses pair per update)
-#   and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
+#   babi_distill = babi + --cortex.distill_lambda DISTILL_LAMBDA (1.0): the
+#               read-fix plan's L2.  loss_g = CE_g + lambda * KL(teacher || student)
+#               on chunks 2-8; the teacher is the same weights, no grad, on
+#               [chunk g-1 | chunk g] (1,024 tokens) with the carry that entered
+#               chunk g-1 and no write (recipe_utils.distill_teacher_logprobs).
+#               Indicated by Phase 1 (L1 passes in distribution, fails transfer:
+#               qa3 / LongMemEval).  The babi pack is kept so the floor stays
+#               lifted and babi is the exact ablation.  ~1.6x babi's 2.4 h
+#               (7 no-grad 1,024-token passes per row): -t 8:00:00.  The logged
+#               loss is the CE alone, so it still pairs with babi per update.
+#   All three are read against babi (same branch, pack, seed: losses pair per
+#   update) and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
 #   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
 #
 # babi / babi_ctrl (2026-11-29, probe_plan_20261129.md Phase 1, L1): the
@@ -221,14 +232,15 @@ source pace/final_5b_common.sh
 OUT_DIR=${OUT_DIR:-cortex-pm}         # its own wandb project and scratch dir
 final5b_shared
 
-LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb)
+LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb babi_distill)
 IDX=${SLURM_ARRAY_TASK_ID:-0}
 LIMB=${LIMBS[$IDX]}
-if [ -z "$LIMB" ]; then echo "no limb at index $IDX (use --array=0-12)"; exit 0; fi
+if [ -z "$LIMB" ]; then echo "no limb at index $IDX (use --array=0-13)"; exit 0; fi
 # babi branches the 48 h v2 run, so it is rebuilt with that run's knobs
 # (score-head count = pairing; a mismatch would not load) and its step.
-case "$LIMB" in babi|babi_age|babi_xb) IS_BABI=1 ;; *) IS_BABI="" ;; esac
+case "$LIMB" in babi|babi_age|babi_xb|babi_distill) IS_BABI=1 ;; *) IS_BABI="" ;; esac
 XB_FRAC=${XB_FRAC:-0.25}
+DISTILL_LAMBDA=${DISTILL_LAMBDA:-1.0}
 if [ -n "$IS_BABI" ]; then
     PARENT_STEP=${PARENT_STEP:-44558}
     V2_PAIRING=independent; V2_AGE_PRIOR=0.25
@@ -279,7 +291,7 @@ case "$LIMB" in
 esac
 case "$LIMB" in
     recall|recall_ctrl) DATA_PATH=$RECALL_DATA ;;
-    babi|babi_ctrl|babi_age|babi_xb) DATA_PATH=$BABI_DATA ;;
+    babi|babi_ctrl|babi_age|babi_xb|babi_distill) DATA_PATH=$BABI_DATA ;;
     *)                  DATA_PATH=$MIX_DATA ;;
 esac
 BRANCH_PATH="cortex-5b/$PARENT_RUN/checkpoint_$PARENT_STEP"
@@ -349,12 +361,13 @@ else
         edrop) READ="--cortex.e_carry_read true  --cortex.latent_carry_read true  --cortex.e_dropout 0.25" ;;
         lownorm) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.e_read_norm_target $LOWNORM_TARGET" ;;
         carrydrop) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.carry_dropout $CARRYDROP_P" ;;
-        v2capwarm|babi|babi_age|babi_xb) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.prefix_memory gated_v2 --cortex.v2_pairing $V2_PAIRING --cortex.e_store_norm_target $E_CAP --cortex.warm_p $WARM_P --cortex.warm_max_chunks $WARM_MAX --cortex.v2_age_prior $V2_AGE_PRIOR" ;;
+        v2capwarm|babi|babi_age|babi_xb|babi_distill) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.prefix_memory gated_v2 --cortex.v2_pairing $V2_PAIRING --cortex.e_store_norm_target $E_CAP --cortex.warm_p $WARM_P --cortex.warm_max_chunks $WARM_MAX --cortex.v2_age_prior $V2_AGE_PRIOR" ;;
         *)     READ="--cortex.e_carry_read true  --cortex.latent_carry_read true  --cortex.e_dropout 0.0" ;;
     esac
     case "$LIMB" in
         babi_age) READ="$READ --cortex.carry_age_pos true" ;;
         babi_xb)  READ="$READ --cortex.carry_xbatch_frac $XB_FRAC" ;;
+        babi_distill) READ="$READ --cortex.distill_lambda $DISTILL_LAMBDA" ;;
     esac
     ARM_ARGS="$ARM_ARGS $READ"
 fi
@@ -442,7 +455,7 @@ fi
 # 0.250 -> 0.264; job 16397263_9 failed on it), so there is no init to check.
 BETA0=$V2_AGE_PRIOR
 { [ -n "$IS_BABI" ] || [ -n "$RESUME_PATH" ]; } && BETA0=inherited
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" <<'GATE'
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), sys.argv[7], sys.argv[8]
@@ -542,7 +555,18 @@ if limb == "babi_xb":
         notes.append(f"carry_xbatch_frac {want_xf}: rows swapped per forward {sum(xr) / len(xr):.2f}")
 elif xf and max(xf) != 0.0:
     fails.append(f"z_carry_xbatch_frac {max(xf)} on limb {limb}, which never swaps rows")
-if limb in ("v2capwarm", "babi", "babi_age", "babi_xb"):
+dl, dk = vals("distill_lambda"), vals("distill_kl")
+if limb == "babi_distill":
+    want_dl = float(sys.argv[10])
+    if not dl or abs(dl[-1] - want_dl) > 1e-6:
+        fails.append(f"distill_lambda {dl[-1:] or None}, expected {want_dl}")
+    elif not dk or not all(0.0 < v < 50.0 for v in dk):
+        fails.append(f"distill_kl {dk[:1]}..{dk[-1:]}: the teacher KL never ran or is not finite")
+    else:
+        notes.append(f"distill_lambda {want_dl}: KL(teacher||student) {dk[0]:.4f} -> {dk[-1]:.4f}")
+elif dl or dk:
+    fails.append(f"limb {limb} logged distill diagnostics it should not have")
+if limb in ("v2capwarm", "babi", "babi_age", "babi_xb", "babi_distill"):
     if not rr:
         fails.append("v2_replace_rate absent: the gated_v2 merge never ran")
     else:

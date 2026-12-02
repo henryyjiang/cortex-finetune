@@ -84,7 +84,8 @@ class FakeRaven(nn.Module):
         return x
 
     def forward(self, input_ids, num_steps, labels=None,
-                m_cross_in=None, return_m_cross=False, eos_mask=None):
+                m_cross_in=None, return_m_cross=False, eos_mask=None,
+                prefix_write=True, output_details=None):
         input_embeds = self.wte(input_ids)
         n_prefix = n_summary = 0
         if self.cortex is not None:                       # ← graft hook (begin)
@@ -98,7 +99,7 @@ class FakeRaven(nn.Module):
             # model passes self.emb_scale.
             position_ids = torch.arange(input_ids.shape[1]).unsqueeze(0)
             input_embeds, _, n_prefix, n_summary = self.cortex.prefix_pack(
-                input_embeds, position_ids, 1.0)
+                input_embeds, position_ids, 1.0, write=prefix_write)
         x = self.iterate_forward(input_embeds, num_steps)
         h_T = x
         new_m_cross = None
