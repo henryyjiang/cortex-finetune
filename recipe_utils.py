@@ -302,15 +302,21 @@ TEACHER_DETAILS = {"return_logits": True, "return_latents": False,
 
 def distill_teacher_logprobs(model, x_prev: torch.Tensor, x_cur: torch.Tensor,
                              m_in: Optional[torch.Tensor], num_steps,
-                             eos_id: Optional[int] = None) -> torch.Tensor:
+                             eos_id: Optional[int] = None,
+                             params: Optional[dict] = None) -> torch.Tensor:
     """Teacher log-probs for x_cur's positions, [B, S_cur, V] fp32, no grad.
 
-    Input [x_prev | x_cur] (2 x 512 = 1,024 tokens, inside the base's trained
-    window) with m_in = the carry that ENTERED x_prev's chunk.  So the teacher
-    knows everything the student's carry can hold, plus chunk g-1 word for word:
-    the KL asks the read for what the verbatim chunk would have given.  A
-    teacher without the carry would know only chunk g-1 and would pull the
-    student AWAY from older rows -- the d 5-8 read Phase 1 found eroding.
+    Input [x_prev | x_cur] with m_in, both picked by the caller.  The original
+    L2 passed ALL of chunk g-1 with the carry that ENTERED it, believing 1,024
+    tokens sat "inside the base's trained window".  WRONG: the retrofit trained
+    AT 1,024, real context there costs the base -0.98 nats, and the carry adds
+    columns on top -- babi_distill (2026-12-02) broke on exactly that teacher.
+    So x_prev is now distill_prev_slice(chunk g-1, k), and m_in may be the
+    student's own carry (teacher = student + the verbatim slice).  A teacher
+    without any carry would pull the student AWAY from older rows -- the d 5-8
+    read Phase 1 found eroding.  `params` = frozen weights {name: tensor}: the
+    student's own module runs with them swapped in (torch.func.functional_call),
+    so its buffer state is the live one and nothing has to be deep-copied.
 
     prefix_write=False: no summary slots, so prefix_unpack never merges -- the
     student's buffer state (ring pointer, v2 diagnostics) is untouched.  The
@@ -326,13 +332,21 @@ def distill_teacher_logprobs(model, x_prev: torch.Tensor, x_cur: torch.Tensor,
         cortex.eval()
     try:
         with torch.no_grad():
-            out = model(x, num_steps=num_steps, m_cross_in=m_in, prefix_write=False,
-                        eos_mask=(x == eos_id) if eos_id is not None else None,
-                        output_details=TEACHER_DETAILS)
+            kw = dict(num_steps=num_steps, m_cross_in=m_in, prefix_write=False,
+                      eos_mask=(x == eos_id) if eos_id is not None else None,
+                      output_details=TEACHER_DETAILS)
+            out = (model(x, **kw) if params is None
+                   else torch.func.functional_call(model, params, (x,), kw))
     finally:
         if cortex is not None:
             cortex.train(was)
     return out["logits"][:, -x_cur.shape[1]:].float().log_softmax(-1)
+
+
+def distill_prev_slice(x_prev: torch.Tensor, k: int) -> torch.Tensor:
+    """The teacher's verbatim text: the LAST k tokens of chunk g-1 (k >= its
+    length = all of it; k = 0 = none, where x[:, -0:] would be all of it)."""
+    return x_prev[:, max(x_prev.shape[1] - int(k), 0):]
 
 
 def distill_kl(student_logits: torch.Tensor, teacher_logp: torch.Tensor,

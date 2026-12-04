@@ -42,6 +42,15 @@
 #               lifted and babi is the exact ablation.  ~1.6x babi's 2.4 h
 #               (7 no-grad 1,024-token passes per row): -t 8:00:00.  The logged
 #               loss is the CE alone, so it still pairs with babi per update.
+#               BROKE (2026-12-02): CE +0.33 from update ~100, held-out PG-19
+#               +0.342 vs babi.  The 1,024-token teacher is past the retrofit's
+#               window (-0.98 nats there), and shared weights let it sink with
+#               the student.  RE-RUN (2026-12-04), only after the teacher probe
+#               (pm_limb_readout --array=10 TEACHER_PROBE=1) passes:
+#     sbatch --array=13 -t 8:00:00 --export=ALL,RUN_SUFFIX=-v2,DISTILL_FROM=eval_results/pm/limbs/pm-v2capwarm-long/teacher_probe/decision.json,DISTILL_FROZEN=true,DISTILL_RAMP=500 pace/pm_limbs.sbatch
+#               teacher = the probe's best (last k tokens of g-1, carry prev|cur),
+#               a frozen copy of the branch weights, lambda ramped 0 -> 1 over
+#               the first 500 updates (past the 96-step LR warm-up).
 #   All three are read against babi (same branch, pack, seed: losses pair per
 #   update) and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
 #   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
@@ -241,6 +250,22 @@ if [ -z "$LIMB" ]; then echo "no limb at index $IDX (use --array=0-13)"; exit 0;
 case "$LIMB" in babi|babi_age|babi_xb|babi_distill) IS_BABI=1 ;; *) IS_BABI="" ;; esac
 XB_FRAC=${XB_FRAC:-0.25}
 DISTILL_LAMBDA=${DISTILL_LAMBDA:-1.0}
+# babi_distill re-run (2026-12-04, header): defaults = the original limb.
+# DISTILL_FROM = the teacher probe's decision.json; it sets the teacher's
+# slice and carry, and a probe that did not pass refuses the run.
+DISTILL_PREV=512; DISTILL_CARRY=prev
+DISTILL_FROZEN=${DISTILL_FROZEN:-false}
+DISTILL_RAMP=${DISTILL_RAMP:-0}
+if [ "$LIMB" = "babi_distill" ] && [ -n "${DISTILL_FROM:-}" ]; then
+    DEC=$(python -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+if not (d.get("pass") and d.get("sanity_ok")):
+    sys.exit("teacher probe did not pass")
+print(d["distill_prev_tokens"], d["distill_teacher_carry"])' "$DISTILL_FROM") \
+        || { echo "REFUSING: DISTILL_FROM=$DISTILL_FROM is missing or not a pass"; exit 1; }
+    read -r DISTILL_PREV DISTILL_CARRY <<< "$DEC"
+    echo "    teacher from $DISTILL_FROM: last $DISTILL_PREV tokens of chunk g-1, carry $DISTILL_CARRY"
+fi
 if [ -n "$IS_BABI" ]; then
     PARENT_STEP=${PARENT_STEP:-44558}
     V2_PAIRING=independent; V2_AGE_PRIOR=0.25
@@ -367,7 +392,7 @@ else
     case "$LIMB" in
         babi_age) READ="$READ --cortex.carry_age_pos true" ;;
         babi_xb)  READ="$READ --cortex.carry_xbatch_frac $XB_FRAC" ;;
-        babi_distill) READ="$READ --cortex.distill_lambda $DISTILL_LAMBDA" ;;
+        babi_distill) READ="$READ --cortex.distill_lambda $DISTILL_LAMBDA --cortex.distill_prev_tokens $DISTILL_PREV --cortex.distill_teacher_carry $DISTILL_CARRY --cortex.distill_frozen_teacher $DISTILL_FROZEN --cortex.distill_ramp_steps $DISTILL_RAMP" ;;
     esac
     ARM_ARGS="$ARM_ARGS $READ"
 fi
@@ -455,7 +480,7 @@ fi
 # 0.250 -> 0.264; job 16397263_9 failed on it), so there is no init to check.
 BETA0=$V2_AGE_PRIOR
 { [ -n "$IS_BABI" ] || [ -n "$RESUME_PATH" ]; } && BETA0=inherited
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" <<'GATE'
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), sys.argv[7], sys.argv[8]
@@ -564,6 +589,18 @@ if limb == "babi_distill":
         fails.append(f"distill_kl {dk[:1]}..{dk[-1:]}: the teacher KL never ran or is not finite")
     else:
         notes.append(f"distill_lambda {want_dl}: KL(teacher||student) {dk[0]:.4f} -> {dk[-1]:.4f}")
+    # what the loop USED (2026-12-04 re-run knobs); absent = a pre-re-run train.py
+    pl, tc, tf, le = (vals("distill_prev_len"), vals("distill_teacher_cur"),
+                      vals("distill_teacher_frozen"), vals("distill_lambda_eff"))
+    want_t = (int(sys.argv[11]), int(sys.argv[12] == "cur"), int(sys.argv[13] == "true"))
+    if (set(pl), set(tc), set(tf)) != ({want_t[0]}, {want_t[1]}, {want_t[2]}):
+        fails.append(f"teacher used prev_len {sorted(set(pl))} cur {sorted(set(tc))} frozen "
+                     f"{sorted(set(tf))}, expected {want_t}")
+    elif not le or abs(le[-1] - want_dl) > 1e-6:
+        fails.append(f"distill_lambda_eff ended at {le[-1:] or None}, expected {want_dl}: the ramp never finished")
+    else:
+        notes.append(f"teacher: last {want_t[0]} tokens, carry {sys.argv[12]}, frozen {sys.argv[13]}, "
+                     f"lambda_eff {le[0]:.3f} -> {le[-1]:.3f}")
 elif dl or dk:
     fails.append(f"limb {limb} logged distill diagnostics it should not have")
 if limb in ("v2capwarm", "babi", "babi_age", "babi_xb", "babi_distill"):

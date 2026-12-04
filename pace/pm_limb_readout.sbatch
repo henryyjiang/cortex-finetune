@@ -284,6 +284,22 @@ if [ "${PROBE_ONLY:-}" = "1" ]; then
     echo "=== pm_read $LIMB (PROBE_ONLY) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES ==="
     exit $RC_ALL
 fi
+# TEACHER_PROBE=1 on [10] with RUN_SUFFIX=-long STOP=44558 (2026-12-04): is any
+# L2 teacher (last k tokens of chunk g-1, carry prev|cur) better than the
+# carry-only student at the babi limbs' branch point, on their pack?
+# evals/diag_distill_teacher.py, decision pre-registered in its header.  Exit 3 =
+# NOT passed, so a babi_distill re-run chained afterok on this job never starts;
+# on a pass, pm_limbs reads $RES/teacher_probe/decision.json (DISTILL_FROM).  ~1-1.5 h.
+if [ "${TEACHER_PROBE:-}" = "1" ]; then
+    [ "$LIMB" = "v2capwarm" ] || { echo "TEACHER_PROBE=1 is for v2capwarm (--array=10, RUN_SUFFIX=-long)"; exit 1; }
+    step "L2 teacher vs carry-only student (decides the babi_distill re-run)"
+    python evals/diag_distill_teacher.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+        --data "${TEACHER_DATA:-data/pg19fw50_babi_train_len4096}" --n_chunks 8 --T "$T" \
+        --max_examples 200 --dtype float32 --out_dir "$RES/teacher_probe"
+    RC_ALL=$?
+    echo "=== pm_read $LIMB (TEACHER_PROBE) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/teacher_probe ==="
+    exit $RC_ALL
+fi
 # [11] babi / [12] babi_ctrl: the Phase 2 gate battery (probe_plan_20261129,
 # read_fix_plan_20261116 Phase 2).  Rows 1-2 come from babilong/ (McNemar on the
 # out-of-window items, raw top-1, babi vs babi_ctrl), 3 and 6 from read_probe/,

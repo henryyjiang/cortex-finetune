@@ -32,6 +32,7 @@ from recipe_utils import (
     chunk_loss_weights,
     control_has_memory,
     distill_kl,
+    distill_prev_slice,
     distill_teacher_logprobs,
     fast_forward_indices,
     reduce_chunk_losses,
@@ -424,6 +425,20 @@ class CLISettings:
             # [chunk g-1 | chunk g] with the carry that entered g-1
             # (recipe_utils.distill_teacher_logprobs).  0 = off.
             distill_lambda=0.0,
+            # L2 re-run (2026-12-04; babi_distill broke on a 1,024-token
+            # teacher, past the retrofit's window).  Defaults = the original.
+            #   distill_prev_tokens     the teacher's verbatim text = the LAST
+            #                           this-many tokens of chunk g-1
+            #   distill_teacher_carry   'prev' = the carry that entered g-1,
+            #                           'cur' = the student's own (teacher =
+            #                           student + the verbatim slice)
+            #   distill_frozen_teacher  teacher = a no-grad copy of the weights
+            #                           this run starts from (shared weights
+            #                           let the teacher sink with the student)
+            #   distill_ramp_steps      lambda rises linearly from 0 over this
+            #                           many updates of this run (0 = off)
+            distill_prev_tokens=512, distill_teacher_carry="prev",
+            distill_frozen_teacher=False, distill_ramp_steps=0,
             # v2 (v2_buffer_handoff.md Part B), all typed for jsonargparse:
             #   v2_pairing           gated_v2 only: 'paired' = one keep/replace
             #                        score per row over E and Z together,
@@ -585,6 +600,17 @@ class CLISettings:
         # prefix layout honours; a bolt-on buffer would merge on the side pass
         assert _dl == 0.0 or self.cortex["prefix_memory"], (
             "cortex.distill_lambda needs prefix memory (cortex.prefix_memory)")
+        assert int(self.cortex["distill_prev_tokens"]) >= 1, (
+            "cortex.distill_prev_tokens must be >= 1: with 0 the 'cur' teacher IS the student")
+        assert self.cortex["distill_teacher_carry"] in ("prev", "cur"), (
+            f"cortex.distill_teacher_carry must be 'prev' or 'cur'; got {self.cortex['distill_teacher_carry']!r}")
+        assert isinstance(self.cortex["distill_frozen_teacher"], bool), (
+            "cortex.distill_frozen_teacher must be a bool (a string 'false' is truthy)")
+        assert int(self.cortex["distill_ramp_steps"]) >= 0, "cortex.distill_ramp_steps must be >= 0"
+        # the copy is taken from whatever this run starts with: on a resume that
+        # is NOT the branch weights, so the teacher would silently change
+        assert not (self.cortex["distill_frozen_teacher"] and self.resume_path), (
+            "cortex.distill_frozen_teacher is frozen at the BRANCH weights; a resume would freeze the resumed ones")
         if self.cortex["prefix_memory"]:
             assert self.cortex["prefix_memory"] in ("accum", "gated", "gated_v2"), (
                 "cortex.prefix_memory must be '', 'accum', 'gated' or 'gated_v2'; "
@@ -1343,7 +1369,8 @@ def startup(cfg: CLISettings):
                    # and the tokens one bucket-count lower than it trained on.
                    "carry_age_pos", "carry_xbatch_frac",
                    # L2: training-only, persisted as carry_dropout is.
-                   "distill_lambda",
+                   "distill_lambda", "distill_prev_tokens", "distill_teacher_carry",
+                   "distill_frozen_teacher", "distill_ramp_steps",
                    # v2.  v2_pairing persists HARDEST: it sets the score heads'
                    # shapes, so an eval rebuilt at the default cannot load an
                    # `independent` limb.  The rest record the condition.
@@ -2137,6 +2164,13 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                             int(cfg.cortex["warm_max_chunks"]),
                             int(cfg.cortex["cross_chunks"]), seed=cfg.seed)
                   if float(cfg.cortex["warm_p"]) > 0 else None)
+    # L2: a frozen teacher = the weights this run starts with (the branch), as
+    # plain tensors outside `state`, so no checkpoint or optimizer ever sees them
+    distill_step0 = optimizer_step
+    distill_teacher = None
+    if float(cfg.cortex["distill_lambda"]) and cfg.cortex["distill_frozen_teacher"]:
+        distill_teacher = {n: p.detach().clone() for n, p in
+                           get_unwrapped_model_from_module(model).named_parameters()}
 
     output_details = {
         "return_logits": False,
@@ -2363,6 +2397,10 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                 window_bwd = (bool(cfg.cortex["window_backward"])
                               and grad_chunks > 0 and not accum_on)
                 distill = float(cfg.cortex["distill_lambda"])     # L2; 0 = off
+                d_ramp = int(cfg.cortex["distill_ramp_steps"])
+                if distill and d_ramp:      # 0 on this run's first update
+                    distill *= min(1.0, (optimizer_step - distill_step0) / d_ramp)
+                    cortex_diag_state["distill_lambda_eff"] = distill
                 with model.no_sync() if is_accumulating and state["distributed"] else nullcontext():
                     # .contiguous(): torch.chunk/split return non-contiguous views
                     # and the model's loss does labels.view(-1), which requires
@@ -2427,10 +2465,14 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                         # last forward the diagnostics read; it writes nothing.
                         t_logp = None
                         if distill and gi and int((yc != -100).sum()):
+                            t_in = (m_prev_in if cfg.cortex["distill_teacher_carry"] == "prev"
+                                    else None if m_cross is None else m_cross.detach())
+                            t_prev = distill_prev_slice(x_chunks[gi - 1], cfg.cortex["distill_prev_tokens"])
+                            cortex_diag_state["distill_prev_len"] = t_prev.shape[1]
                             with torch.autocast(**cfg.amp_args):
                                 t_logp = distill_teacher_logprobs(
                                     get_unwrapped_model_from_module(model),
-                                    x_chunks[gi - 1], xc, m_prev_in, num_steps, eos_id)
+                                    t_prev, xc, t_in, num_steps, eos_id, params=distill_teacher)
                         m_prev_in = None if m_cross is None else m_cross.detach()
                         with torch.autocast(**cfg.amp_args):
                             out = model(xc, labels=yc, num_steps=num_steps,
@@ -2643,6 +2685,12 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                         if float(cfg.cortex["distill_lambda"]) > 0:
                             cortex_diag_row["distill_lambda"] = float(cfg.cortex["distill_lambda"])
                             cortex_diag_row["distill_kl"] = cortex_diag_state.get("distill_kl")
+                            # numeric only (the diag drops strings): what the loop USED
+                            cortex_diag_row["distill_lambda_eff"] = cortex_diag_state.get(
+                                "distill_lambda_eff", float(cfg.cortex["distill_lambda"]))
+                            cortex_diag_row["distill_prev_len"] = cortex_diag_state.get("distill_prev_len")
+                            cortex_diag_row["distill_teacher_cur"] = int(cfg.cortex["distill_teacher_carry"] == "cur")
+                            cortex_diag_row["distill_teacher_frozen"] = int(distill_teacher is not None)
                         if hasattr(_pre, "score_heads"):
                             cortex_diag_row["v2_n_units"] = len(_pre.score_heads)
                         if hasattr(_pre, "age_prior"):
