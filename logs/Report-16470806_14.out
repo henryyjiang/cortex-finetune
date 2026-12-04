@@ -469,3 +469,287 @@ Random Initialization not implemented.
 Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [03:30<03:30, 210.88s/it]Loading checkpoint shards: 100%|██████████| 2/2 [04:15<00:00, 113.08s/it]Loading checkpoint shards: 100%|██████████| 2/2 [04:15<00:00, 127.75s/it]
 Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
 You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi_xb/checkpoint_46558/chkpt.pt: 0 missing / 0 unexpected keys
+T=8
+  50 examples processed...
+  100 examples processed...
+  150 examples processed...
+  200 examples processed...
+  250 examples processed...
+  300 examples processed...
+  350 examples processed...
+  400 examples processed...
+  450 examples processed...
+  500 examples processed...
+
+Per-example records → eval_results/pm/limbs/pm-babi_xb/longmemeval/records.jsonl
+
+  Bucket            Correct    Total      Acc
+  --------------------------------------------
+  ≤50sess                18      272    0.066
+  >50sess                19      228    0.083
+
+Results saved → eval_results/pm/limbs/pm-babi_xb/longmemeval
+
+--- [babi_xb] depth tests (202-chunk books)  (22:48:59)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:03<00:03,  3.29s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:03<00:00,  1.66s/it]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi_xb/checkpoint_46558/chkpt.pt: 0 missing / 0 unexpected keys
+[drift] 6 single-book streams of 202 chunks (rows [4, 34, 97, 212, 259, 316]).  ASSUMES the pack keeps each book's windows in order, as prepare_pg19_dataset.py writes it.
+  drift stream 1/6 done
+  drift stream 2/6 done
+  drift stream 3/6 done
+  drift stream 4/6 done
+  drift stream 5/6 done
+  drift stream 6/6 done
+
+==============================================================================
+DRIFT  (6 books x 202 chunks)
+==============================================================================
+  chunk laps   nll_carry nll_nocarry  carry_gain     entropy first_tok_e  e_row_norm e_eff_rank_  z_row_norm z_eff_rank_ e_replace_r z_replace_r e_fifo_rate z_fifo_rate
+      1  0.0      1.8550      1.8550      0.0000      1.9776      2.3001           -           -           -           -           -           -           -           -
+      2 0.25      2.1417      2.2783      0.1366      2.2173      2.8948     82.0000      4.0015     17.2419      2.8165           -           -           -           -
+      3  0.5      2.0565      2.2026      0.1461      2.1441      2.8147     82.0000      5.9004     16.6730      4.4087           -           -           -           -
+      4 0.75      2.0553      2.2052      0.1499      2.1066      1.4345     82.0000      6.7408     16.4806      5.6248           -           -           -           -
+      5  1.0      1.9021      2.0794      0.1773      2.0253      2.4445     82.0000      7.2619     16.3523      6.4442      1.0000      1.0000      0.6875      0.3646
+      8 1.75      2.4736      2.5975      0.1238      2.6013      2.7359     82.0000      7.8496     16.3498      6.7606      1.0000      1.0000      0.4479      0.2292
+     12 2.75      2.6121      2.7439      0.1318      2.6346      3.2272     82.0000      7.5531     16.3681      6.6527      1.0000      1.0000      0.3646      0.2604
+     16 3.75      2.5859      2.7467      0.1609      2.5726      3.5630     82.0000      7.4781     16.3989      6.6662      0.9688      1.0000      0.3021      0.3646
+     24 5.75      2.5196      2.6809      0.1613      2.5831      2.6597     82.0000      7.4674     16.3990      6.7428      1.0000      1.0000      0.2188      0.1979
+     32 7.75      2.4186      2.5768      0.1581      2.5270      3.5507     82.0000      7.6645     16.2796      6.7093      1.0000      1.0000      0.2083      0.1875
+     48 11.75      2.6906      2.8464      0.1558      2.7750      2.7436     82.0000      7.6340     16.1631      6.7472      0.9896      1.0000      0.2083      0.2292
+     64 15.75      2.6540      2.8246      0.1706      2.6965      3.8032     82.0000      7.8336     16.2068      6.7903      0.9792      1.0000      0.2500      0.3750
+     96 23.75      2.6595      2.8519      0.1924      2.7653      4.7083     82.0000      7.7083     16.2631      7.0065      1.0000      1.0000      0.2188      0.2812
+    128 31.75      2.5319      2.7076      0.1757      2.5601      2.6289     82.0000      7.8276     16.1551      6.8705      0.9792      1.0000      0.1458      0.2708
+    160 39.75      2.7482      2.9641      0.2159      2.8042      2.3238     82.0000      7.5700     16.2190      6.9618      1.0000      1.0000      0.1771      0.2188
+    202 50.25      2.6340      2.8271      0.1931      2.7139      2.8619     82.0000      7.5378     16.1954      6.9794      0.9896      1.0000      0.1771      0.2188
+
+  first chunk where the carry HURTS (carry_gain < 0): None
+[drift] 6 single-book streams of 202 chunks (rows [4, 34, 97, 212, 259, 316]).  ASSUMES the pack keeps each book's windows in order, as prepare_pg19_dataset.py writes it.
+  drift stream 1/6 done
+  drift stream 2/6 done
+  drift stream 3/6 done
+  drift stream 4/6 done
+  drift stream 5/6 done
+  drift stream 6/6 done
+
+==============================================================================
+DRIFT  (6 books x 202 chunks)
+==============================================================================
+  chunk laps   nll_carry nll_nocarry  carry_gain     entropy first_tok_e  e_row_norm e_eff_rank_  z_row_norm z_eff_rank_ e_replace_r z_replace_r e_fifo_rate z_fifo_rate
+      1  0.0      1.8550      1.8550      0.0000      1.9776      2.3001           -           -           -           -           -           -           -           -
+      2 0.25      2.1417      2.2783      0.1366      2.2173      2.8948     82.0000      4.0015     17.2419      2.8165           -           -           -           -
+      3  0.5      2.0565      2.2026      0.1461      2.1441      2.8147     82.0000      5.9004     16.6730      4.4087           -           -           -           -
+      4 0.75      2.0553      2.2052      0.1499      2.1066      1.4345     82.0000      6.7408     16.4806      5.6248           -           -           -           -
+      5  1.0      1.9021      2.0794      0.1773      2.0253      2.4445     82.0000      7.2619     16.3523      6.4442      1.0000      1.0000      0.6875      0.3646
+      8 1.75      2.4736      2.5975      0.1238      2.6013      2.7359     82.0000      7.8496     16.3498      6.7606      1.0000      1.0000      0.4479      0.2292
+     12 2.75      2.6121      2.7439      0.1318      2.6346      3.2272     82.0000      7.5531     16.3681      6.6527      1.0000      1.0000      0.3646      0.2604
+     16 3.75      2.5859      2.7467      0.1609      2.5726      3.5630     82.0000      7.4781     16.3989      6.6662      0.9688      1.0000      0.3021      0.3646
+     24 5.75      2.5196      2.6809      0.1613      2.5831      2.6597     82.0000      7.4674     16.3990      6.7428      1.0000      1.0000      0.2188      0.1979
+     32 7.75      2.4186      2.5768      0.1581      2.5270      3.5507     82.0000      7.6645     16.2796      6.7093      1.0000      1.0000      0.2083      0.1875
+     48 11.75      2.6906      2.8464      0.1558      2.7750      2.7436     82.0000      7.6340     16.1631      6.7472      0.9896      1.0000      0.2083      0.2292
+     64 15.75      2.6540      2.8246      0.1706      2.6965      3.8032     82.0000      7.8336     16.2068      6.7903      0.9792      1.0000      0.2500      0.3750
+     96 23.75      2.6595      2.8519      0.1924      2.7653      4.7083     82.0000      7.7083     16.2631      7.0065      1.0000      1.0000      0.2188      0.2812
+    128 31.75      2.5319      2.7076      0.1757      2.5601      2.6289     82.0000      7.8276     16.1551      6.8705      0.9792      1.0000      0.1458      0.2708
+    160 39.75      2.7482      2.9641      0.2159      2.8042      2.3238     82.0000      7.5700     16.2190      6.9618      1.0000      1.0000      0.1771      0.2188
+    202 50.25      2.6340      2.8271      0.1931      2.7139      2.8619     82.0000      7.5378     16.1954      6.9794      0.9896      1.0000      0.1771      0.2188
+
+  first chunk where the carry HURTS (carry_gain < 0): None
+[depth] 6 streams (rows [4, 34, 97, 212, 259, 316]), depths [8, 16, 32, 64, 128], restart=True recency=True
+  depth stream 1/6 done
+  depth stream 2/6 done
+  depth stream 3/6 done
+  depth stream 4/6 done
+  depth stream 5/6 done
+  depth stream 6/6 done
+
+==============================================================================
+DEPTH TESTS  (6 books)
+==============================================================================
+  restart: gain = NLL(long) - NLL(X), + = X cheaper than the long memory
+  chunk  nocarry     long  fresh-gain  freshZ-gain  freshE-gain    e_cos    z_cos
+      8   2.5975   2.4736    +0.0000      +0.0000      +0.0000  +1.0000  +1.0000
+     16   2.7467   2.5859    +0.0018      +0.0021      -0.0001  +0.8288  +0.9084
+     32   2.5768   2.4186    +0.0038      -0.0003      +0.0040  +0.7772  +0.8923
+     64   2.8246   2.6540    +0.0007      -0.0020      +0.0029  +0.7737  +0.9105
+    128   2.7076   2.5319    +0.0001      -0.0010      +0.0012  +0.8028  +0.8946
+  recency: lift = d(set) - d(ctl), d = log-mass with memory - without
+  chunk  recent_lift  old_lift   n_recent  n_old  n_ctl
+      8     +0.0647   +0.0216        346    258    395
+     16     +0.0988   +0.0678        346    666    416
+     32     +0.0872   +0.0405        340    700    376
+     64     +0.1206   +0.0649        334    719    376
+    128     +0.1148   +0.0316        349    718    385
+
+wrote eval_results/pm/limbs/pm-babi_xb/depth/results.json
+
+--- [babi_xb] read probe (R, gate row 3)  (23:09:57)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:03<00:03,  3.07s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:03<00:00,  1.56s/it]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi_xb/checkpoint_46558/chkpt.pt: 0 missing / 0 unexpected keys
+[arm] PrefixGatedBufferV2 n_vec=16 n_slots=64 dual=True hidden=2048
+[read_probe vetoes] plain 1.215025 replica 1.215025 explicit 1.215021 alpha1 1.215021 oracle_all 1.215018; layout {'rows': 64, 'nE': 64, 'nZ': 64, 'min_cos_e': 0.9999998211860657, 'min_cos_z': 0.9999998211860657}
+[2k] 200 items  (1246s)
+[4k] 200 items  (2960s)
+[8k] 200 items  (4804s)
+[16k] 200 items  (6827s)
+
+== fact probe: 800 qa1 items, chance 0.167 ==
+  text_bag           acc 0.426  (n=800, majority 0.179, l2=0.001)
+  e_write            acc 0.241  (n=800, majority 0.179, l2=0.001)
+  shuffled_e_write   acc 0.184  (n=800, majority 0.179, l2=0.0001)
+  e_slot             acc 0.404  (n=800, majority 0.179, l2=0.001)
+  shuffled_e_slot    acc 0.204  (n=800, majority 0.179, l2=0.1)
+  final_e            acc 0.174  (n=800, majority 0.179, l2=0.01)
+  e_prev             acc 0.171  (n=766, majority 0.184, l2=0.1)
+  final_e_fact       acc 0.202  (n=660, majority 0.185, l2=0.0001)
+  z_write            acc 0.209  (n=800, majority 0.179, l2=0.01)
+  z_slot             acc 0.258  (n=800, majority 0.179, l2=0.01)
+  shuffled_z_slot    acc 0.220  (n=800, majority 0.179, l2=0.0001)
+  final_z            acc 0.152  (n=800, majority 0.179, l2=0.0001)
+  z_prev             acc 0.151  (n=766, majority 0.184, l2=0.1)
+  final_z_fact       acc 0.189  (n=667, majority 0.187, l2=0.01)
+  survival e: provenance valid=True (min cos 1.0000)
+     dist    1: 15.6/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 12.3/16 fact rows left, any 1.00  (n=328)
+     dist  5-8: 2.8/16 fact rows left, any 0.79  (n=177)
+     dist   9+: 0.6/16 fact rows left, any 0.27  (n=139)
+  survival z: provenance valid=True (min cos 1.0000)
+     dist    1: 15.7/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 11.7/16 fact rows left, any 1.00  (n=328)
+     dist  5-8: 3.1/16 fact rows left, any 0.80  (n=177)
+     dist   9+: 0.8/16 fact rows left, any 0.31  (n=139)
+  own - nocarry gold margin -0.059 [-0.093, -0.024] (negative = the carry helps)
+  swap e    shift +0.169 [+0.133, +0.205]  picks donor 0.216 (own carry 0.160)
+  swap z    shift +0.024 [+0.012, +0.036]  picks donor 0.170 (own carry 0.160)
+  swap both shift +0.184 [+0.146, +0.220]  picks donor 0.224 (own carry 0.160)
+  skipped: {'fact_in_window': 182, 'fact_straddles_chunk': 12}
+
+== read probe: 701 items with a donor, the fact in the window and a surviving fact row ==
+  fact-in-window length-matched on 1.00 of them
+  R = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]
+  own             all: +0.10 [+0.07,+0.12] (n=701)   1: +0.13 [+0.07,+0.20] (n=156)   2-4: +0.12 [+0.08,+0.16] (n=328)   5-8: +0.04 [-0.00,+0.09] (n=159)   9+: +0.03 [-0.02,+0.08] (n=58)
+  fact_conflict   all: +0.11 [+0.08,+0.13] (n=697)   1: +0.15 [+0.08,+0.22] (n=153)   2-4: +0.13 [+0.09,+0.17] (n=327)   5-8: +0.05 [+0.01,+0.09] (n=159)   9+: +0.04 [-0.01,+0.09] (n=58)
+  fact_distract   all: +0.11 [+0.08,+0.13] (n=697)   1: +0.16 [+0.09,+0.23] (n=153)   2-4: +0.13 [+0.09,+0.17] (n=327)   5-8: +0.05 [+0.00,+0.09] (n=159)   9+: +0.04 [-0.02,+0.09] (n=58)
+  fact_neutral    all: +0.12 [+0.09,+0.14] (n=697)   1: +0.17 [+0.10,+0.24] (n=153)   2-4: +0.14 [+0.10,+0.18] (n=327)   5-8: +0.05 [+0.01,+0.09] (n=159)   9+: +0.04 [-0.01,+0.09] (n=58)
+  oracle_attn     all: -0.26 [-0.36,-0.17] (n=701)   1: +0.26 [+0.18,+0.34] (n=156)   2-4: +0.01 [-0.09,+0.10] (n=328)   5-8: -1.07 [-1.35,-0.80] (n=159)   9+: -0.73 [-1.21,-0.35] (n=58)
+  sharpen_1.5     all: +0.06 [+0.01,+0.11] (n=701)   1: +0.21 [+0.10,+0.31] (n=156)   2-4: +0.05 [-0.03,+0.13] (n=328)   5-8: -0.02 [-0.11,+0.06] (n=159)   9+: -0.04 [-0.18,+0.09] (n=58)
+  sharpen_2       all: -0.83 [-0.99,-0.67] (n=701)   1: -0.87 [-1.32,-0.46] (n=156)   2-4: -0.81 [-1.07,-0.59] (n=328)   5-8: -0.91 [-1.20,-0.65] (n=159)   9+: -0.58 [-0.92,-0.27] (n=58)
+  paired fact_distract: R +0.11 vs fact_neutral +0.12 on the 576 items holding that class of row
+  paired fact_conflict: R +0.11 vs fact_neutral +0.13 on the 369 items holding that class of row
+  locate (last prompt token; lift 1 = uniform), top blocks by carry mass:
+    coda.2         E: lift 0.99 located 0.10 mass 0.577 ent 0.35 keys ff/fo/oo 0.34/0.30/0.31 best head 12 (1.01)  Z: lift 0.96 located 0.03 mass 0.014 ent 0.84 keys ff/fo/oo 0.45/0.39/0.40 best head 0 (0.99)
+    coda.3         E: lift 1.00 located 0.10 mass 0.514 ent 0.37 keys ff/fo/oo 0.37/0.33/0.34 best head 11 (1.07)  Z: lift 0.91 located 0.06 mass 0.030 ent 0.82 keys ff/fo/oo 0.47/0.42/0.43 best head 2 (1.00)
+    coda.1         E: lift 0.99 located 0.10 mass 0.418 ent 0.36 keys ff/fo/oo 0.35/0.32/0.32 best head 8 (1.02)  Z: lift 0.95 located 0.05 mass 0.015 ent 0.83 keys ff/fo/oo 0.45/0.39/0.40 best head 3 (1.00)
+    coda.0         E: lift 1.00 located 0.10 mass 0.294 ent 0.39 keys ff/fo/oo 0.35/0.31/0.31 best head 7 (1.06)  Z: lift 0.93 located 0.11 mass 0.016 ent 0.82 keys ff/fo/oo 0.44/0.38/0.39 best head 9 (1.03)
+    core.5@t7      E: lift 0.99 located 0.11 mass 0.211 ent 0.34 keys ff/fo/oo 0.43/0.40/0.41 best head 13 (1.07)  Z: lift 0.98 located 0.01 mass 0.008 ent 0.86 keys ff/fo/oo 0.49/0.44/0.44 best head 3 (1.00)
+    core.5@t6      E: lift 1.00 located 0.11 mass 0.172 ent 0.35 keys ff/fo/oo 0.43/0.40/0.40 best head 13 (1.08)  Z: lift 0.98 located 0.01 mass 0.007 ent 0.86 keys ff/fo/oo 0.49/0.44/0.45 best head 3 (0.98)
+    core.5@t5      E: lift 1.00 located 0.11 mass 0.158 ent 0.34 keys ff/fo/oo 0.43/0.40/0.40 best head 13 (1.07)  Z: lift 0.97 located 0.01 mass 0.007 ent 0.86 keys ff/fo/oo 0.49/0.43/0.44 best head 4 (0.98)
+    core.5@t3      E: lift 1.00 located 0.12 mass 0.157 ent 0.35 keys ff/fo/oo 0.43/0.40/0.41 best head 13 (1.06)  Z: lift 0.98 located 0.01 mass 0.007 ent 0.86 keys ff/fo/oo 0.49/0.43/0.44 best head 3 (0.99)
+  P5 control x1.5 (donor sharpened too; R_ctl = [donor_sharp - own_sharp] / [donor - fiw]), n=701:
+    all: R_own +0.10 [+0.07,+0.12] (n=701) R_ctl +0.14 [+0.09,+0.19] (n=701)   1: R_own +0.13 [+0.07,+0.20] (n=156) R_ctl +0.28 [+0.16,+0.39] (n=156)   2-4: R_own +0.12 [+0.08,+0.16] (n=328) R_ctl +0.15 [+0.08,+0.23] (n=328)   5-8: R_own +0.04 [-0.00,+0.09] (n=159) R_ctl +0.05 [-0.05,+0.14] (n=159)   9+: R_own +0.03 [-0.02,+0.08] (n=58) R_ctl +0.03 [-0.08,+0.13] (n=58)
+    generic shift +0.083 nats; top-1 0.221 -> 0.225; picks donor 0.230 -> 0.211; GENERIC: sharpening moves the donor alike
+  P5 control x2 (donor sharpened too; R_ctl = [donor_sharp - own_sharp] / [donor - fiw]), n=701:
+    all: R_own +0.10 [+0.07,+0.12] (n=701) R_ctl +0.24 [+0.05,+0.42] (n=701)   1: R_own +0.13 [+0.07,+0.20] (n=156) R_ctl +0.46 [-0.01,+0.94] (n=156)   2-4: R_own +0.12 [+0.08,+0.16] (n=328) R_ctl +0.20 [-0.08,+0.47] (n=328)   5-8: R_own +0.04 [-0.00,+0.09] (n=159) R_ctl +0.18 [-0.20,+0.57] (n=159)   9+: R_own +0.03 [-0.02,+0.08] (n=58) R_ctl +0.08 [-0.33,+0.52] (n=58)
+    generic shift +1.018 nats; top-1 0.221 -> 0.247; picks donor 0.230 -> 0.217; GENERIC: sharpening moves the donor alike
+  read-site lift {'E': 1.0401518548675366, 'Z': 0.9863328421869918} over 12 sites
+  skips: {'fact_neutral:no_neutral_chunk': 4, 'fact_distract:no_neutral_chunk': 4, 'fact_conflict:no_neutral_chunk': 4, 'no_fact_row': 99}
+  READING (provisional, plan thresholds {'LOCATE_LIFT': 2.0, 'R_LOW': 0.3, 'R_JUMP': 0.2, 'NEUTRAL_GAP': 0.15, 'CONFLICT_DROP': 0.15}):
+    USE: oracle attention R -0.26 and fact_neutral R 0.12 both < 0.3 -- found and isolated, still not used
+-> eval_results/pm/limbs/pm-babi_xb/read_probe  (10729s)
+
+=== pm_read babi_xb (gate battery) finished rc=0 (02:09:42) -> eval_results/pm/limbs/pm-babi_xb ===
+---------------------------------------
+Begin Slurm Epilog: Dec-03-2026 02:09:43
+Job ID:        16470806
+Array Job ID:  16470806_14
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=2-10:13:44,vmem=0,walltime=07:16:43,mem=34033584K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-02-012-2-0
+---------------------------------------
