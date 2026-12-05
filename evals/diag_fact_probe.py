@@ -57,6 +57,14 @@ READ PROBE (--read_probe, probe_plan_20261129.md Phase 0): read recovery R
   oracle rows.  evals/read_probe.py documents each; results land under
   "read_probe" in results.json with a provisional reading line.
 
+ORACLE RETENTION (--restore 2 4 8 16, 2026-12-05): the question reads a carry
+  whose fact chunk holds exactly K of its W written rows, put back through the
+  buffer's own store (read_probe.restore_carry documents the rule).  Runs on
+  every item, those with no surviving fact row included.  Is the d 5-8 failure
+  survival (rows back = read back) or the read itself, and how many of a
+  chunk's rows does the read need?  Results under "restore", reading line
+  pre-registered in read_probe.py (RESTORE_KEEP / RESTORE_AGE / QUORUM_*).
+
 USAGE
   python evals/diag_fact_probe.py --model_name ckpts/olmo-retrofit-cortex \
       --checkpoint cortex-pm/pm-v2capwarm-long/checkpoint_44558 $SETS \
@@ -94,7 +102,8 @@ from diag_babilong_dissect import (  # noqa: E402
 )
 from read_probe import (  # noqa: E402
     ORACLE_ROWS, ReadProbe, check_layout, chunk_classes, neutral_pool,
-    oracle_carry, print_summary, summarize,
+    oracle_carry, print_restore, print_summary, restore_carry, summarize,
+    summarize_restore,
 )
 
 PROV_COS = 0.999          # a kept row matches its write to fp32 rounding
@@ -394,6 +403,78 @@ def run_vetoes(model, tok, probe, cortex, it, final, hidden, dual, cands,
     return v
 
 
+def restore_veto(final, prov, writes, src, hidden, dual, store) -> dict:
+    """A KEPT fact row, re-put from its write through the store, must come out
+    as the row the buffer stored -- else a restored row is not what retention
+    would have kept.  Refuses past 1e-4 relative on any row (fp32 rescale
+    rounding is ~1e-7)."""
+    fin, out = final[0], {}
+    for ch, sl, w in (("e", slice(0, hidden), 0), ("z", slice(hidden, None), 1)):
+        if ch == "z" and not dual:
+            continue
+        rows = [r for r, c in enumerate(prov[ch]["chunk"]) if c == src]
+        r, s = rows[0], prov[ch]["slot"][rows[0]]
+        m = fin.clone()
+        m[r, sl] = writes[src][w][s].to(device=m.device, dtype=m.dtype)
+        st = store(m[None])[0]
+        out[ch] = float(((st - fin).float().norm(dim=-1)
+                         / fin.float().norm(dim=-1).clamp_min(1e-12)).max())
+        if out[ch] > 1e-4:
+            refuse(f"restore veto: a kept {ch.upper()} row re-put through the store "
+                   f"is {out[ch]:.2e} (relative) off the stored carry")
+    print(f"[restore veto] re-put kept fact row vs stored carry: {out}", flush=True)
+    return out
+
+
+def restore_item(model, tok, it, final, writes, prov, hidden, dual, cands,
+                 num_steps, ks, own_ranked, store, seed, fiw=None) -> dict:
+    """Gold NLL and top-1 with the fact chunk holding exactly K of its W rows,
+    per K (read_probe.restore_carry).  An unchanged carry reuses the own
+    score.  fiw: the read probe's fact-in-window NLL when it already ran."""
+    def ranked_of(ids, m):
+        return score_condition(model, tok, ids, cands, num_steps, m, it["id"])
+    out = {"fiw": fiw, "k": {}, "skips": []}
+    if out["fiw"] is None and it["fiw_ids"] is not None:
+        out["fiw"] = gold_nll(ranked_of(it["fiw_ids"], final), it["gold"])
+    chans = ["e", "z"] if dual else ["e"]
+    if not all(prov[ch]["valid"] for ch in chans):
+        out["skips"].append("provenance_invalid")       # a blending buffer
+        return out
+    src = it["src_chunk"]
+    classes = chunk_classes(it["facts"], it["fact_chunks"], src, it["entity"])
+    W = int(writes[src][0].shape[0])
+    perm = torch.randperm(W, generator=torch.Generator().manual_seed(seed)).tolist()
+    fin = final[0].detach().float().cpu()
+    channels = []
+    for ch, sl, w in (("e", slice(0, hidden), 0), ("z", slice(hidden, None), 1)):
+        if ch in chans:
+            pool = neutral_pool([wr[w] for wr in writes], prov[ch]["chunk"],
+                                classes, it["n_prime_chunks"])
+            channels.append((sl, prov[ch]["chunk"], prov[ch]["slot"],
+                             writes[src][w], pool))
+    for k in ks:
+        built = restore_carry(fin, channels, src, perm[:min(k, W)])
+        if built is None:
+            out["skips"].append(f"restore_{k}:unbuildable")
+            continue
+        m, info = built
+        changed = any(i["restored"] or i["neutral_fill"] for i in info)
+        ranked = own_ranked if not changed else ranked_of(
+            it["final_ids"], store(m[None].to(device=final.device, dtype=final.dtype)))
+        evicted = {}
+        for i in info:
+            for c in i["evicted_chunks"]:
+                kind = classes.get(c, "neutral")
+                evicted[kind] = evicted.get(kind, 0) + 1
+        out["k"][str(k)] = {"nll": gold_nll(ranked, it["gold"]),
+                            "top1": margins(ranked, cands, it["gold"])["top1"],
+                            "changed": changed,
+                            "restored": [i["restored"] for i in info],
+                            "neutral_fill": [i["neutral_fill"] for i in info],
+                            "evicted": evicted}
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Model side
 # ---------------------------------------------------------------------------
@@ -457,6 +538,10 @@ def parse_args(argv=None):
     p.add_argument("--read_sites", default=None,
                    help="comma list of block labels the locate verdict uses "
                         "(default: every core layer at the last two iterations)")
+    p.add_argument("--restore", type=int, nargs="+", default=None, metavar="K",
+                   help="oracle retention: score the question with the fact "
+                        "chunk holding exactly K of its W written rows per "
+                        "channel (K >= W = the full set), e.g. 2 4 8 16")
     return p.parse_args(argv)
 
 
@@ -506,6 +591,9 @@ def main(argv=None) -> int:
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(args.model_name)
     rec = WriteRecorder(buf)
+    # the buffer's store (E cap) for put-back rows; a stub cortex has none
+    store = getattr(cortex, "_store_e", None) or (lambda s: s)
+    restore_vetoes, W_write = None, None
     probe, vetoes = None, None
     if args.read_probe:
         if hasattr(inner, "transformer"):
@@ -593,6 +681,17 @@ def main(argv=None) -> int:
                 rp = read_probe_item(model, tok, probe, it, final, rec.writes,
                                      prov, hidden, dual, cands_by_len[L],
                                      num_steps, args.alphas)
+            rs = None
+            if args.restore:
+                W_write = int(e_w[src].shape[0])
+                if restore_vetoes is None and all(
+                        pv["valid"] and src in pv["chunk"] for pv in prov.values()):
+                    restore_vetoes = restore_veto(final, prov, rec.writes, src,
+                                                  hidden, dual, store)
+                rs = restore_item(model, tok, it, final, rec.writes, prov, hidden,
+                                  dual, cands_by_len[L], num_steps, args.restore,
+                                  own, store, chain_seed(args.seed, it["id"]),
+                                  fiw=((rp or {}).get("nll") or {}).get("fiw"))
             items.append({
                 "id": it["id"], "task": task, "length": L, "gold": it["gold"],
                 "entity": it["entity"], "y": y, "src": src,
@@ -602,7 +701,7 @@ def main(argv=None) -> int:
                 "own": margins(own, cands_by_len[L], it["gold"]),
                 "nocarry": margins(none, cands_by_len[L], it["gold"]),
                 "own_nll": gold_nll(own, it["gold"]), "read_probe": rp,
-                "_final": final.detach().cpu(), "_final_ids": it["final_ids"]})
+                "restore": rs, "_final": final.detach().cpu(), "_final_ids": it["final_ids"]})
             n_ok += 1
         print(f"[{L}] {n_ok} items  ({time.time() - t0:.0f}s)", flush=True)
 
@@ -726,6 +825,12 @@ def main(argv=None) -> int:
         res["read_probe"] = summarize(items, dist_band, args.boot, args.seed,
                                       sites)
         res["read_probe"]["vetoes"] = vetoes
+    if args.restore:
+        if restore_vetoes is None:
+            refuse("restore veto never ran: no item kept a fact row in every channel")
+        res["restore"] = summarize_restore(items, dist_band, args.boot, args.seed,
+                                           W_write)
+        res["restore"]["vetoes"] = restore_vetoes
     with open(out_dir / "results.json", "w") as f:
         json.dump(res, f, indent=2)
     with open(out_dir / "items.jsonl", "w", encoding="utf-8") as f:
@@ -756,6 +861,8 @@ def main(argv=None) -> int:
     print(f"  skipped: {skipped}")
     if args.read_probe:
         print_summary(res["read_probe"])
+    if args.restore:
+        print_restore(res["restore"])
     print(f"-> {out_dir}  ({time.time() - t0:.0f}s)")
     return 0
 

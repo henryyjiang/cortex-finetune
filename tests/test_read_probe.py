@@ -330,3 +330,132 @@ def test_replica_edits_on_a_tiny_raven():
     lay = rp.check_layout(m, m.cortex, q, st, fwd, int(m.cortex.prefix.hidden_size),
                           dual=False)
     assert lay["nE"] == R and lay["min_cos_e"] > 0.999
+
+
+# -- oracle retention (--restore) ---------------------------------------------
+
+def _restore_case():
+    """One E channel, 6 rows: r0 chunk 0, r1 an unwritten (zero) row that
+    provenance pins on chunk 0, r2 chunk 1, r3/r4 the fact chunk 2 (write
+    slots 1 and 3), r5 chunk 3."""
+    H, W = 3, 4
+    g = torch.Generator().manual_seed(0)
+    final = torch.randn(6, H, generator=g) * 2
+    final[1] = 0.0
+    write = torch.randn(W, H, generator=g)
+    final[3], final[4] = write[1], write[3]
+    pool = torch.randn(2, H, generator=g)
+    chunk, slot = [0, 0, 1, 2, 2, 3], [0, 0, 0, 1, 3, 0]
+    return final, write, pool, [(slice(0, H), chunk, slot, write, pool)]
+
+
+def test_restore_puts_missing_rows_into_the_oldest_written_rows():
+    final, write, _, ch = _restore_case()
+    out, info = rp.restore_carry(final, ch, src=2, keep_slots=[3, 0, 2, 1])
+    assert torch.equal(out[3], final[3]) and torch.equal(out[4], final[4])  # kept stay put
+    assert torch.equal(out[0], write[0]) and torch.equal(out[2], write[2])  # oldest go
+    assert torch.equal(out[1], final[1]) and torch.equal(out[5], final[5])  # zero row never filled
+    assert info == [{"restored": 2, "neutral_fill": 0, "evicted_chunks": [0, 1]}]
+
+
+def test_restore_reuses_dropped_fact_slots_then_fills_neutral_at_their_norm():
+    final, write, pool, ch = _restore_case()
+    out, info = rp.restore_carry(final, ch, src=2, keep_slots=[3, 0])
+    assert torch.equal(out[3], write[0]) and torch.equal(out[4], final[4])
+    assert torch.equal(out[[0, 1, 2, 5]], final[[0, 1, 2, 5]])
+    assert info[0] == {"restored": 1, "neutral_fill": 0, "evicted_chunks": []}
+    out, info = rp.restore_carry(final, ch, src=2, keep_slots=[3])
+    assert info[0]["neutral_fill"] == 1 and info[0]["restored"] == 0
+    assert out[3].norm() == pytest.approx(float(final[3].norm()), rel=1e-5)
+    assert torch.allclose(out[3] / out[3].norm(), pool[0] / pool[0].norm(), atol=1e-6)
+    # every kept slot already there: the identity
+    out, info = rp.restore_carry(final, ch, src=2, keep_slots=[1, 3])
+    assert torch.equal(out, final) and info[0]["restored"] == info[0]["neutral_fill"] == 0
+
+
+def test_restore_refuses_without_room_or_a_neutral_pool():
+    final, write, _, ch = _restore_case()
+    sl, chunk, slot, _, _ = ch[0]
+    assert rp.restore_carry(final[3:5], [(sl, [2, 2], [1, 3], write, None)], 2,
+                            [0, 1, 2, 3]) is None                    # no non-fact row
+    assert rp.restore_carry(final, [(sl, chunk, slot, write, None)], 2, [3]) is None
+
+
+def test_recovery_ratio_and_restore_reading():
+    near = ([5.0] * 6, [3.5, 3.4, 3.6, 3.5, 3.5, 3.5], [3.0] * 6)       # R 0.75
+    far = ([5.0] * 6, [4.0, 3.9, 4.1, 4.0, 4.0, 4.0], [3.0] * 6)        # R 0.50
+    r = rp.recovery_ratio(far, near, n_boot=200)
+    assert r["ratio"] == pytest.approx(0.5 / 0.75)
+    assert r["ci"][0] <= r["ratio"] <= r["ci"][1]
+    assert rp.recovery_ratio(far, ([5.0], [5.0], [6.0]))["ratio"] is None   # den <= 0
+    assert rp.restore_reading(0.9, 0.7).startswith("RETENTION")
+    assert "FEW ROWS" in rp.restore_reading(0.9, 0.7)
+    assert rp.restore_reading(0.3, 0.2).startswith("AGE") and "QUORUM:" in rp.restore_reading(0.3, 0.2)
+    assert rp.restore_reading(0.6, None).startswith("MIXED")
+    assert rp.restore_reading(None, None).startswith("FAR n/a")
+
+
+def test_restore_veto_passes_the_real_store_and_refuses_a_wrong_one():
+    import diag_fact_probe as F
+    H, W = 4, 3
+    g = torch.Generator().manual_seed(1)
+    writes = [(torch.randn(W, H, generator=g) * 3, torch.randn(W, H, generator=g))
+              for _ in range(3)]
+    cap = lambda s: torch.cat([s[..., :H] / s[..., :H].norm(dim=-1, keepdim=True) * 5,  # noqa: E731
+                               s[..., H:]], -1)
+    rows = [torch.cat([writes[c][0][j], writes[c][1][j]]) for c in (1, 2) for j in range(W)]
+    final = cap(torch.stack(rows)[None])
+    prov = {ch: F.provenance(final[0][:, sl], [w[i] for w in writes])
+            for ch, sl, i in (("e", slice(0, H), 0), ("z", slice(H, None), 1))}
+    assert prov["e"]["valid"] and prov["z"]["valid"]
+    v = F.restore_veto(final, prov, writes, 2, H, True, cap)
+    assert v["e"] < 1e-6 and v["z"] < 1e-6
+    with pytest.raises(SystemExit):
+        F.restore_veto(final, prov, writes, 2, H, True, lambda s: s)   # no cap: off
+
+
+def test_fact_probe_restore_end_to_end_on_the_stub(tmp_path, monkeypatch, capsys):
+    import diag_fact_probe as F
+    from test_babilong_dissect import FakeTok
+    from test_fact_probe import _StubModel, _stories
+    model, tok = _StubModel(), FakeTok()
+    data = {"1k": _stories(30, 1), "2k": _stories(30, 2)}
+
+    def fake_load(ckpt, name, slots, dtype, device, **k):
+        print(f"[load] overlaid {ckpt}: 0 missing / 0 unexpected keys")
+        return model.to(device), object()
+    monkeypatch.setattr(F, "load_checkpoint", fake_load)
+    monkeypatch.setattr(F, "load_bucket", lambda task, L, p, r: list(data[L]))
+    monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained",
+                        lambda *a, **k: tok)
+    out = tmp_path / "fp"
+    W = _StubModel.WV
+    assert F.main(["--model_name", "stub", "--checkpoint", "stub/chkpt.pt",
+                   "--lengths", "1k", "2k", "--max_items", "15", "--folds", "3",
+                   "--boot", "50", "--restore", "2", str(W), "--out_dir", str(out)]) == 0
+    res = json.loads((out / "results.json").read_text())
+    rs = res["restore"]
+    assert rs["W"] == W and rs["ks"] == [2, W] and rs["n_items"] > 0
+    assert rs["vetoes"]["e"] < 1e-6 and rs["vetoes"]["z"] < 1e-6
+    items = [json.loads(l) for l in (out / "items.jsonl").read_text().splitlines()]
+    lap = _StubModel.KS // W
+    near = [it for it in items if it["distance"] <= lap]
+    far = [it for it in items if it["distance"] > lap]
+    assert near and far
+    for it in near:          # FIFO kept every fact row: K = W is the own carry
+        full = it["restore"]["k"][str(W)]
+        assert not full["changed"] and full["nll"] == it["own_nll"]
+    for it in far:           # nothing survived: the whole set comes back
+        assert it["restore"]["k"][str(W)]["restored"] == [W, W]
+        assert it["restore"]["k"]["2"]["restored"] == [2, 2]
+        assert it["restore"]["k"][str(W)]["changed"]
+    assert any(it["restore"]["k"][str(W)]["nll"] != it["own_nll"] for it in far)
+    assert "oracle retention" in capsys.readouterr().out
+
+
+def test_readout_restore_branch_runs_before_the_gate_battery():
+    r = open(os.path.join(REPO, "pace/pm_limb_readout.sbatch"), encoding="utf-8").read()
+    i = r.index('if [ "${RESTORE:-}" = "1" ]')
+    assert i < r.index('step "val NLL pg19"')
+    blk = r[i:r.index("fi", r.index("exit $RC_ALL", i))]
+    assert "--restore 2 4 8 16" in blk and '"$RES/restore"' in blk and "--read_probe" not in blk

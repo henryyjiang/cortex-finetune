@@ -46,6 +46,19 @@ the ranked answer, the benchmark's own scoring path and seed):
                 fact_distract  + rows of chunks holding OTHER people's moves
                 fact_conflict  + rows of chunks holding an EARLIER move by
                                the same person (what order has to resolve)
+  RESTORE     (--restore K..., 2026-12-05: oracle RETENTION) the question
+              reads a carry in which the fact chunk holds EXACTLY K of its W
+              written rows per channel (a fixed per-item random subset, nested
+              over K).  Kept fact rows stay where they are; missing ones are put
+              back from the chunk's write through the buffer's own store (the E
+              cap), into the slots of dropped fact rows first, then of the
+              OLDEST non-fact rows (what FIFO would have given up to keep the
+              chunk).  Dropped fact rows left over are neutral rows at their own
+              norm (P2's convention).  Row count stays fixed: the model never
+              trained on more than its ring holds.  Unlike P3/P2 it runs on
+              items with NO surviving fact row, which is the point at d 5+.
+                far     R_W(5-8) / R_W(1): same condition, only distance moves
+                quorum  R_4(1) / R_W(1): how many of a chunk's rows the read needs
   R           read recovery, read_fix_plan_20261116.md's yardstick:
                 R(X) = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]
               as a ratio of item MEANS (per-item ratios explode when the
@@ -78,6 +91,13 @@ R_LOW = 0.30             # R under this = the read delivers little
 R_JUMP = 0.20            # oracle attention must add this much R to count
 NEUTRAL_GAP = 0.15       # fact_neutral - fact_distract above this = interference
 CONFLICT_DROP = 0.15     # fact_neutral - fact_conflict above this = order
+# Oracle retention (--restore), PRE-REGISTERED 2026-12-05 before any restore
+# number: far = R_W(5-8) / R_W(1), quorum = R_4(1) / R_W(1), point estimates
+# (bootstrap CIs reported beside them).
+RESTORE_KEEP = 0.8       # far >= this: RETENTION -- rows back = read back
+RESTORE_AGE = 0.5        # far < this: AGE -- restored rows still read poorly
+QUORUM_K = 4             # the few-rows condition the quorum ratio uses
+QUORUM_FRAC = 0.5        # quorum < this: the read needs most of a chunk's rows
 
 ORACLE_ROWS = {"fact_neutral": {"fact"},
                "fact_distract": {"fact", "distract"},
@@ -140,6 +160,42 @@ def oracle_carry(final: torch.Tensor, channels: list, keep: set) -> Optional[tor
             n = final[r, sl].to(torch.float32).norm()
             out[r, sl] = (p / p.norm().clamp_min(1e-12) * n).to(final.dtype)
     return out
+
+
+def restore_carry(final: torch.Tensor, channels: list, src: int, keep_slots: list):
+    """Oracle retention.  final [R, D*] (one item).  channels: (slice,
+    row_chunk, row_slot, write [W, d], pool) per channel, row_chunk/row_slot
+    from provenance.  Returns (carry, info per channel) with the fact chunk
+    holding exactly `keep_slots` of its write, or None when the carry has no
+    room or a dropped fact row has no neutral replacement.  Put-back rows are
+    the RAW write: the caller passes the carry through the buffer's store."""
+    out, info = final.clone(), []
+    keep = list(dict.fromkeys(int(s) for s in keep_slots))
+    for sl, chunk, slot, write, pool in channels:
+        fact = [r for r, c in enumerate(chunk) if c == src]
+        stay = {slot[r] for r in fact if slot[r] in keep}
+        freed = [r for r in fact if slot[r] not in keep]
+        missing = [s for s in keep if s not in stay]
+        # unwritten ring rows are exact zeros (masked as keys): never fill them
+        old = sorted((r for r, c in enumerate(chunk)
+                      if c != src and bool(final[r, sl].abs().sum() > 0)),
+                     key=lambda r: (chunk[r], r))
+        n_old = max(0, len(missing) - len(freed))
+        if n_old > len(old):
+            return None
+        targets = freed[:len(missing)] + old[:n_old]
+        for s, r in zip(missing, targets):
+            out[r, sl] = write[s].to(out.dtype)
+        spare = freed[len(missing):]
+        if spare and (pool is None or pool.shape[0] == 0):
+            return None
+        for j, r in enumerate(spare):
+            p = pool[j % pool.shape[0]].to(torch.float32)
+            n = final[r, sl].to(torch.float32).norm()
+            out[r, sl] = (p / p.norm().clamp_min(1e-12) * n).to(final.dtype)
+        info.append({"restored": len(missing), "neutral_fill": len(spare),
+                     "evicted_chunks": [chunk[r] for r in old[:n_old]]})
+    return out, info
 
 
 # ---------------------------------------------------------------------------
@@ -470,6 +526,135 @@ def print_summary(rp: dict) -> None:
     print(f"  skips: {rp['skips']}")
     print(f"  READING (provisional, plan thresholds {rp['thresholds']}):")
     print(f"    {rp['reading']}")
+
+
+# ---------------------------------------------------------------------------
+# Oracle retention (--restore)
+# ---------------------------------------------------------------------------
+
+def recovery_ratio(a: tuple, b: tuple, n_boot: int = 2000, seed: int = 0) -> dict:
+    """R(a) / R(b) for two disjoint item sets, each (donor, x, fiw) lists, with
+    each set bootstrapped on its own.  None unless both denominators and R(b)
+    are > 0."""
+    def prep(t):
+        return [torch.tensor(v, dtype=torch.float64) for v in t]
+
+    def R(d, x, f):
+        den = d.mean(-1) - f.mean(-1)
+        return (d.mean(-1) - x.mean(-1)) / den, den
+    if not a[1] or not b[1]:
+        return {"ratio": None, "ci": (None, None)}
+    A, B = prep(a), prep(b)
+    (ra, da), (rb, db) = R(*A), R(*B)
+    ratio = float(ra / rb) if da > 0 and db > 0 and rb > 0 else None
+    g = torch.Generator().manual_seed(seed)
+    ia = torch.randint(len(A[1]), (n_boot, len(A[1])), generator=g)
+    ib = torch.randint(len(B[1]), (n_boot, len(B[1])), generator=g)
+    (ra, da), (rb, db) = R(*(t[ia] for t in A)), R(*(t[ib] for t in B))
+    ok = (da > 0) & (db > 0) & (rb > 0)
+    boots = (ra[ok] / rb[ok]).sort().values
+    ci = (float(boots[int(0.025 * len(boots))]),
+          float(boots[int(0.975 * len(boots)) - 1])) if len(boots) >= 20 \
+        else (None, None)
+    return {"ratio": ratio, "ci": ci}
+
+
+def restore_reading(far: Optional[float], quorum: Optional[float]) -> str:
+    """The pre-registered reading (RESTORE_KEEP / RESTORE_AGE / QUORUM_FRAC)."""
+    if far is None:
+        s = "FAR n/a (no full-restore R at d 1 or 5-8)"
+    elif far >= RESTORE_KEEP:
+        s = (f"RETENTION: far {far:.2f} >= {RESTORE_KEEP} -- with its rows back a "
+             f"5-8 fact is read about as well as a d=1 fact; the far failure is "
+             f"survival -> a horizon limb")
+    elif far < RESTORE_AGE:
+        s = (f"AGE: far {far:.2f} < {RESTORE_AGE} -- restored rows are still read "
+             f"poorly at 5-8; retention alone will not fix the far read")
+    else:
+        s = f"MIXED: far {far:.2f} -- survival explains part of the far failure"
+    if quorum is None:
+        return s + "; QUORUM n/a"
+    if quorum < QUORUM_FRAC:
+        return s + (f"; QUORUM: R_{QUORUM_K}(1) is {quorum:.2f} of R_W(1) -- the "
+                    f"read needs most of a chunk's rows -> per-row dropout")
+    return s + (f"; FEW ROWS SUFFICE: R_{QUORUM_K}(1) is {quorum:.2f} of R_W(1)")
+
+
+def summarize_restore(items, band_of, n_boot: int, seed: int, W: int) -> dict:
+    """R and top-1 per K and distance band on the items with a donor and a
+    fact-in-window score -- items with no surviving fact row INCLUDED, so
+    'own' here is not the read probe's 'own' -- plus far, quorum, the share of
+    restores that had to evict an earlier move of the same person, and the
+    reading."""
+    base = [it for it in items if it.get("swap") and it.get("restore")
+            and it["restore"].get("fiw") is not None]
+    ks = sorted({int(k) for it in base for k in it["restore"]["k"]})
+
+    def has(it, k):
+        return k == "own" or str(k) in it["restore"]["k"]
+
+    def cols(sel, k):
+        x = [it["own_nll"] if k == "own" else it["restore"]["k"][str(k)]["nll"]
+             for it in sel]
+        return ([it["swap"]["both"]["nll_gold"] for it in sel], x,
+                [it["restore"]["fiw"] for it in sel])
+
+    def sel_of(band, k):
+        return [it for it in base if has(it, k)
+                and (band == "all" or band_of(it["distance"]) == band)]
+    tab = {}
+    for k in ["own"] + ks:
+        tab[str(k)] = {}
+        for band in ("all",) + BANDS:
+            s = sel_of(band, k)
+            r = read_recovery(*cols(s, k), n_boot, seed)
+            r["top1"] = _mean([float(it["own"]["top1"] if k == "own"
+                                     else it["restore"]["k"][str(k)]["top1"])
+                               for it in s])
+            tab[str(k)][band] = r
+    far = recovery_ratio(cols(sel_of("5-8", W), W), cols(sel_of("1", W), W),
+                         n_boot, seed) if W in ks else {"ratio": None, "ci": (None, None)}
+    quorum = recovery_ratio(cols(sel_of("1", QUORUM_K), QUORUM_K),
+                            cols(sel_of("1", W), W), n_boot, seed) \
+        if W in ks and QUORUM_K in ks else {"ratio": None, "ci": (None, None)}
+    conflict = {str(k): _mean([float(it["restore"]["k"][str(k)]["evicted"].get("conflict", 0) > 0)
+                               for it in base if has(it, k)]) for k in ks}
+    skips = {}
+    for it in items:
+        for s in (it.get("restore") or {}).get("skips", []):
+            skips[s] = skips.get(s, 0) + 1
+    return {"n_items": len(base), "W": W, "ks": ks, "R": tab, "far": far,
+            "quorum": quorum, "evicted_conflict_share": conflict, "skips": skips,
+            "reading": restore_reading(far["ratio"], quorum["ratio"]),
+            "thresholds": {"RESTORE_KEEP": RESTORE_KEEP, "RESTORE_AGE": RESTORE_AGE,
+                           "QUORUM_K": QUORUM_K, "QUORUM_FRAC": QUORUM_FRAC}}
+
+
+def print_restore(rs: dict) -> None:
+    def cell(r):
+        if r.get("R") is None:
+            return f"{'n/a':>9} (n={r['n']})"
+        lo, hi = r.get("ci", (None, None))
+        ci = "" if lo is None else f" [{lo:+.2f},{hi:+.2f}]"
+        t1 = "" if r.get("top1") is None else f" top1 {r['top1']:.2f}"
+        return f"{r['R']:+.2f}{ci}{t1} (n={r['n']})"
+    print(f"\n== oracle retention: {rs['n_items']} items with a donor and the fact "
+          f"in the window (no-fact-row items included), W={rs['W']} ==")
+    print("  R = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]; "
+          "K = fact rows per channel the question reads")
+    for k, row in rs["R"].items():
+        lab = "own" if k == "own" else f"K={k}"
+        print(f"  {lab:6s} " + "   ".join(f"{b}: {cell(row[b])}" for b in ("all",) + BANDS))
+    f = lambda r: "n/a" if r["ratio"] is None else (  # noqa: E731
+        f"{r['ratio']:.2f}" + ("" if r["ci"][0] is None
+                               else f" [{r['ci'][0]:.2f}, {r['ci'][1]:.2f}]"))
+    print(f"  far    R_W(5-8) / R_W(1) = {f(rs['far'])}")
+    print(f"  quorum R_{QUORUM_K}(1) / R_W(1) = {f(rs['quorum'])}")
+    print(f"  restores that evicted an earlier move of the same person: "
+          f"{rs['evicted_conflict_share']}")
+    print(f"  skips: {rs['skips']}")
+    print(f"  READING (pre-registered 2026-12-05, {rs['thresholds']}):")
+    print(f"    {rs['reading']}")
 
 
 # ---------------------------------------------------------------------------

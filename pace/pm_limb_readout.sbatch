@@ -315,6 +315,27 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
         echo "=== pm_read $LIMB (GATE_MID) finished rc=$RC_ALL -> $RES ==="
         exit $RC_ALL
     fi
+    # RESTORE=1 (2026-12-05): oracle retention, eval-only.  The question reads
+    # a carry whose fact chunk holds exactly K of its 16 written rows (put back
+    # through the E cap; read_probe.restore_carry), on every item, the ones with
+    # no surviving fact row included.  PRE-REGISTERED before any number
+    # (read_probe.py RESTORE_KEEP / RESTORE_AGE / QUORUM_*), point estimates:
+    #   far = R_16(5-8) / R_16(1):  >= 0.8 RETENTION (horizon limb next),
+    #         < 0.5 AGE (the read itself fails far out), else MIXED
+    #   quorum = R_4(1) / R_16(1):  < 0.5 the read needs most of a chunk's rows
+    #         (per-row dropout limb), else few rows suffice
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,RESTORE=1 pace/pm_limb_readout.sbatch
+    # -> $RES/restore.  ~2-3 h: the fact probe + fiw + four restore scorings.
+    if [ "${RESTORE:-}" = "1" ]; then
+        [ -n "$IS_BABI" ] || { echo "RESTORE=1 is for the memory limbs (--array=11,13,14,15)"; exit 1; }
+        step "oracle retention: the fact chunk with K of its rows, qa1 2k-16k (8 x 512, T $T)"
+        python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+            --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
+            --T "$T" --restore 2 4 8 16 --out_dir "$RES/restore" || RC_ALL=$?
+        echo "=== pm_read $LIMB (RESTORE) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/restore ==="
+        exit $RC_ALL
+    fi
     # Gate row 7 (the Z row): content tests only, at this T.  Here, not with
     # [10]'s CONTENT_ONLY below: the babi battery exits before reaching it.
     if [ "${CONTENT_ONLY:-}" = "1" ]; then
