@@ -1,0 +1,16 @@
+{
+ "pass": false,
+ "distill_teacher_carry": "cur",
+ "distill_prev_tokens": 128,
+ "gap": 0.005295462538967993,
+ "ci": [
+  0.003884199773886183,
+  0.006706725304049804
+ ],
+ "kl": 0.03710530132514691,
+ "margin": 0.03,
+ "sanity_cur0_gap": 4.129750394987752e-09,
+ "sanity_ok": true,
+ "sanity_tol": 0.005,
+ "kl_floor_cur0": 9.614553278497999e-12
+}

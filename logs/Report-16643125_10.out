@@ -1,0 +1,101 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-04-2026 10:39:04
+Job ID:    16643125
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+    v2capwarm: gated_v2 and E cap 82.0 confirmed against its diag
+=== pm_read | v2capwarm | cortex-pm/pm-v2capwarm-long/checkpoint_44558 -> eval_results/pm/limbs/pm-v2capwarm-long ===
+    commit: d6baa3c
+
+--- [v2capwarm] L2 teacher vs carry-only student (decides the babi_distill re-run)  (10:39:14)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:06<00:06,  6.72s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:07<00:00,  3.04s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:07<00:00,  3.59s/it]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-v2capwarm-long/checkpoint_44558/chkpt.pt: 0 missing / 0 unexpected keys
+  20/200 rows
+  40/200 rows
+  60/200 rows
+  80/200 rows
+  100/200 rows
+  120/200 rows
+  140/200 rows
+  160/200 rows
+  180/200 rows
+  200/200 rows
+
+==============================================================================
+L2 teacher vs carry-only student, chunks 2..8, T 8, 200 rows of data/pg19fw50_babi_train_len4096
+gap = CE(student) - CE(teacher), + = the teacher knows more; KL = KL(teacher||student)
+==============================================================================
+  carry    k   CE teacher CE student        gap  95% CI              KL
+  prev     0       2.5922     2.4860    -0.1062  [-0.1090, -0.1034]  0.1217
+  prev   128       2.4982     2.4860    -0.0121  [-0.0141, -0.0101]  0.0580
+  prev   256       2.5142     2.4860    -0.0282  [-0.0313, -0.0252]  0.1080
+  prev   512       3.2341     2.4860    -0.7481  [-0.7636, -0.7326]  1.1810
+  cur      0       2.4860     2.4860    +0.0000  [-0.0000, +0.0000]  0.0000
+  cur    128       2.4807     2.4860    +0.0053  [+0.0039, +0.0067]  0.0371
+  cur    256       2.5149     2.4860    -0.0289  [-0.0317, -0.0261]  0.1104
+  cur    512       3.3396     2.4860    -0.8536  [-0.8700, -0.8372]  1.3385
+  ('prev', 512) is the original teacher: limb update-1 distill_kl was 1.01
+
+  KL floor ('cur', 0: the student vs itself, initial-state noise only): 0.0000
+  DECISION: NOT PASSED.  Best teacher ('cur', k 128): gap +0.0053 [+0.0039, +0.0067] vs margin 0.03
+  Exit 3 is this decision, not a crash: no teacher this base can supply beats the carry by the margin, so the distill re-run does not start.
+  wrote eval_results/pm/limbs/pm-v2capwarm-long/teacher_probe/decision.json
+=== pm_read v2capwarm (TEACHER_PROBE) finished rc=3 (11:32:10) -> eval_results/pm/limbs/pm-v2capwarm-long/teacher_probe ===
+---------------------------------------
+Begin Slurm Epilog: Dec-04-2026 11:32:10
+Job ID:        16643125
+Array Job ID:  16643125_10
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=07:05:28,vmem=0,walltime=00:53:11,mem=26485120K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-03-019-2-0
+---------------------------------------
