@@ -265,7 +265,7 @@ def test_pm_limbs_trains_babi_distill_and_the_gate_reads_it_back():
     s = _read("pace/pm_limbs.sbatch")
     limbs = re.search(r"^LIMBS=\((.*)\)$", s, re.M).group(1).split()
     assert limbs.index("babi_distill") == 13 and limbs.index("babi_xb") == 12
-    assert "case \"$LIMB\" in babi|babi_age|babi_xb|babi_distill) IS_BABI=1" in s
+    assert "case \"$LIMB\" in babi|babi_age|babi_xb|babi_distill|babi_rowdrop) IS_BABI=1" in s
     assert ('babi_distill) READ="$READ --cortex.distill_lambda $DISTILL_LAMBDA '
             '--cortex.distill_prev_tokens $DISTILL_PREV --cortex.distill_teacher_carry $DISTILL_CARRY '
             '--cortex.distill_frozen_teacher $DISTILL_FROZEN --cortex.distill_ramp_steps $DISTILL_RAMP" ;;') in s
@@ -274,12 +274,12 @@ def test_pm_limbs_trains_babi_distill_and_the_gate_reads_it_back():
     assert "DISTILL_PREV=512; DISTILL_CARRY=prev" in s
     assert "DISTILL_FROZEN=${DISTILL_FROZEN:-false}" in s and "DISTILL_RAMP=${DISTILL_RAMP:-0}" in s
     assert 'if not (d.get("pass") and d.get("sanity_ok")):' in s
-    assert '"$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" <<\'GATE\'' in s
+    assert '"$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" <<\'GATE\'' in s
     assert 'vals("distill_kl")' in s and 'vals("distill_prev_len")' in s
     r = _read("pace/pm_limb_readout.sbatch")
     rl = re.search(r"^LIMBS=\((.*)\)$", r, re.M).group(1).split()
     assert rl.index("babi_distill") == 15 and rl.index("babi_xb") == 14
-    assert "case \"$LIMB\" in babi|babi_age|babi_xb|babi_distill) IS_BABI=1" in r
+    assert "case \"$LIMB\" in babi|babi_age|babi_xb|babi_distill|babi_rowdrop) IS_BABI=1" in r
     assert 'python evals/diag_distill_teacher.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS' in r
     assert '--out_dir "$RES/teacher_probe"' in r and "exit $RC_ALL" in r
 

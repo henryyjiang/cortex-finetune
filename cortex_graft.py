@@ -502,6 +502,14 @@ class CortexMemory(nn.Module):
         #                      so zeros are not the condition MC runs in.  The
         #                      post-mortem `carrydrop` limb.  Read only: the
         #                      merge sees the real carry.
+        #   carry_row_dropout  OMIT each carried ROW (its E and Z columns) from
+        #                      the read w.p. p, training only (2026-12-06, the
+        #                      `babi_rowdrop` limb).  The restore probe found R
+        #                      ~linear in how many of a chunk's 16 rows are
+        #                      present, so the 2-3 rows eviction leaves at d 5-8
+        #                      are read at ~1/6 strength; this trains the read
+        #                      on few rows.  Omitted like an evicted row, not
+        #                      zeroed.  Read only: the merge sees the real carry.
         self.latent_encoding = str(
             getattr(config, "latent_encoding", "delta") or "delta")
         _pool = getattr(config, "latent_tok_pool", 4)
@@ -520,6 +528,11 @@ class CortexMemory(nn.Module):
         self.z_store_norm_target = float(
             getattr(config, "z_store_norm_target", 0.0) or 0.0)
         self.carry_dropout = float(getattr(config, "carry_dropout", 0.0) or 0.0)
+        self.carry_row_dropout = float(
+            getattr(config, "carry_row_dropout", 0.0) or 0.0)
+        self._row_keep: Optional[torch.Tensor] = None   # rows this forward's read kept
+        self._rowdrop_rows = 0
+        self._rows_carried = 0
         # probe_plan_20261129 Phase 1 conditional limbs, both READ-side:
         #   carry_age_pos      L1+age.  gated_v2 keeps each slot class oldest
         #                      first (row r = pW + j has age rank L - p), so a
@@ -798,6 +811,17 @@ class CortexMemory(nn.Module):
             raise ValueError(
                 "cortex.carry_dropout omits the carried columns of the prefix "
                 "splice; without --cortex.prefix_memory there are none.")
+        if not 0.0 <= self.carry_row_dropout < 1.0:
+            raise ValueError(f"cortex.carry_row_dropout must be in [0, 1); got "
+                             f"{self.carry_row_dropout}")
+        if self.carry_row_dropout > 0 and not pmode:
+            raise ValueError(
+                "cortex.carry_row_dropout omits carried rows of the prefix "
+                "splice; without --cortex.prefix_memory there are none.")
+        if self.carry_row_dropout > 0 and (self.carry_dropout > 0 or self.e_dropout > 0):
+            raise ValueError(
+                "cortex.carry_row_dropout with carry_dropout or e_dropout > 0 "
+                "stacks two dropouts on one read.  Pick one per limb.")
         if self.carry_age_pos and pmode != "gated_v2":
             raise ValueError(
                 "cortex.carry_age_pos reads a row's age off its index, which only "
@@ -1194,6 +1218,20 @@ class CortexMemory(nn.Module):
                                   device=state.device) < self.carry_xbatch_frac
                 state = torch.where(swap, state.roll(1, dims=0), state)
                 self._xbatch_rows = int(swap.sum())
+            # ROW DROPOUT (carry_row_dropout): the READ omits each carried row
+            # w.p. p.  One mask per forward, shared by the micro-batch rows
+            # (they cannot differ in length); the Z block below takes the SAME
+            # rows (it fetches Z from the real carry, so it is subset there).
+            # Omission, not zeros, because that is what eviction does; the
+            # ring's grow fill already trains reads of 0..K rows.
+            self._row_keep, self._rowdrop_rows = None, 0
+            if (state is not None and state.shape[1] > 0 and self.training
+                    and self.carry_row_dropout > 0):
+                keep = torch.rand(state.shape[1], device=state.device) >= self.carry_row_dropout
+                self._row_keep = keep.nonzero().squeeze(1)
+                self._rows_carried = int(state.shape[1])
+                self._rowdrop_rows = self._rows_carried - int(self._row_keep.numel())
+                state = state.index_select(1, self._row_keep)
             if state is not None and state.shape[1] > 0:
                 state = state.to(device=input_embeds.device, dtype=input_embeds.dtype)
                 # ONLY THE E HALF ENTERS HERE.  Until J4 the Z half was
@@ -1292,6 +1330,9 @@ class CortexMemory(nn.Module):
                 if self.latent_embed is not None:
                     z_rows = (self._latent_z_rows(e_state)
                               if self.latent_carry_read else None)
+                    if z_rows is not None and self._row_keep is not None:
+                        z_rows = z_rows.index_select(
+                            1, self._row_keep.to(z_rows.device))
                     if z_rows is None:
                         z_rows = torch.zeros_like(e_state)
                     elif z_rows.shape != e_state.shape:

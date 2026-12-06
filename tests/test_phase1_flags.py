@@ -89,3 +89,102 @@ def test_crossbatch_refuses_a_single_row_micro_batch_and_bad_fractions():
         _pack(m, torch.randn(1, 2 * NV, H), b=1)
     with pytest.raises(ValueError, match="carry_xbatch_frac"):
         _v2(carry_xbatch_frac=1.0)
+
+
+# -- babi_rowdrop: carry_row_dropout (2026-12-06) ------------------------------
+
+def test_row_dropout_omits_whole_rows_in_training_only_and_keeps_the_carry():
+    torch.manual_seed(0)
+    m = _v2(carry_row_dropout=0.5)
+    carry = torch.randn(2, 4 * NV, H)
+    m.train()
+    packed, pos, n_pre, _ = _pack(m, carry, b=2)
+    keep = m.cortex._row_keep
+    assert 0 < keep.numel() < carry.shape[1]                 # some dropped, some kept
+    assert n_pre == keep.numel() == carry.shape[1] - m.cortex._rowdrop_rows
+    assert m.cortex._rows_carried == carry.shape[1]
+    assert torch.allclose(packed[:, :n_pre], carry[:, keep])   # kept rows, in order, both docs
+    assert pos[0, :n_pre].tolist() == [0] * n_pre
+    assert pos[0, n_pre:n_pre + S].tolist() == list(range(1, S + 1))   # tokens unmoved
+    assert torch.equal(m.cortex._carried_state().to(carry.dtype), carry)   # merge keeps all rows
+    m.eval()
+    _, _, n_pre, _ = _pack(m, carry, b=2)
+    assert n_pre == carry.shape[1] and m.cortex._row_keep is None and m.cortex._rowdrop_rows == 0
+
+
+def test_row_dropout_drops_the_same_rows_from_the_z_block():
+    import torch.nn.functional as F
+    from cortex_memory.health import latent_runtime
+    from test_j4_embeds import D, _carry, _cortex
+    from test_j4_embeds import _pack as j4_pack
+    torch.manual_seed(3)
+    g = _cortex(carry_row_dropout=0.5).train()
+    st = _carry()
+    packed, _, n_prefix, _, _ = j4_pack(g, st)
+    keep, nE = g._row_keep, int(g._n_pre)
+    assert nE == keep.numel() and n_prefix == 2 * nE and 0 < nE < st.shape[1]
+    assert torch.allclose(packed[:, :nE], st[:, keep, :D])
+    z_in = F.normalize(st[:, keep, D:], dim=-1)               # Z is rescaled, then the identity embed
+    assert float((F.normalize(packed[:, nE:2 * nE], dim=-1) * z_in).sum(-1).min()) > 0.999
+    rt = latent_runtime(g)
+    assert rt["carry_row_dropout"] == 0.5
+    assert rt["carry_rowdrop_rows"] == st.shape[1] - nE and rt["carry_rows_carried"] == st.shape[1]
+
+
+def test_row_dropout_refuses_bad_rates_and_stacked_dropouts():
+    with pytest.raises(ValueError, match="carry_row_dropout"):
+        _v2(carry_row_dropout=1.0)
+    with pytest.raises(ValueError, match="stacks two dropouts"):
+        _v2(carry_row_dropout=0.5, carry_dropout=0.5)
+
+
+def test_babi_rowdrop_is_wired_through_both_launchers():
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    s = open(os.path.join(root, "pace/pm_limbs.sbatch"), encoding="utf-8").read()
+    r = open(os.path.join(root, "pace/pm_limb_readout.sbatch"), encoding="utf-8").read()
+    limbs = re.search(r"^LIMBS=\((.*)\)$", s, re.M).group(1).split()
+    assert limbs.index("babi_rowdrop") == 14
+    assert re.search(r"^LIMBS=\((.*)\)$", r, re.M).group(1).split().index("babi_rowdrop") == 16
+    assert 'babi_rowdrop) READ="$READ --cortex.carry_row_dropout $ROWDROP_P" ;;' in s
+    assert "babi|babi_age|babi_xb|babi_distill|babi_rowdrop) IS_BABI=1" in s
+    assert "babi|babi_age|babi_xb|babi_distill|babi_rowdrop) IS_BABI=1" in r
+    # the gate reads ROWDROP_P as sys.argv[14]
+    args = re.search(r"^python - (.*) <<'GATE'$", s, re.M).group(1).split()
+    assert args.index('"$ROWDROP_P"') + 1 == 14 and "float(sys.argv[14])" in s
+
+
+def _run_limb_gate(tmp_path, limb, rows, p="0.5"):
+    """pm_limbs.sbatch's GATE heredoc, run as the launcher runs it."""
+    import json
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    s = open(os.path.join(root, "pace/pm_limbs.sbatch"), encoding="utf-8").read()
+    gate = s[s.index("<<'GATE'\n") + len("<<'GATE'\n"):s.index("\nGATE\n")]
+    diag = tmp_path / "cortex_diag.jsonl"
+    diag.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    args = [str(diag), limb, "78.9", "0.5", "82", "0.75", "inherited", "independent",
+            "0.25", "1.0", "512", "prev", "false", p]
+    return subprocess.run([sys.executable, "-c", gate, *args], capture_output=True, text=True)
+
+
+def _babi_diag(p, dropped, carried=64, n=40):
+    return [{"z_e_carry_read": 1, "z_e_spliced_norm": 82.0, "z_embed_ratio": 1.0,
+             "z_carry_dropout": 0.0, "z_carry_age_buckets": 0, "z_carry_xbatch_frac": 0.0,
+             "z_carry_row_dropout": p, "z_carry_rowdrop_rows": dropped,
+             "z_carry_rows_carried": carried if p else 0,
+             "v2_replace_rate": 1.0, "v2_n_units": 2, "warm_share": 0.7,
+             "warm_mean_depth": 10.0, "z_e_carried_norm": 82.0} for _ in range(n)]
+
+
+def test_the_limb_gate_checks_the_measured_row_drop(tmp_path):
+    ok = _run_limb_gate(tmp_path, "babi_rowdrop", _babi_diag(0.5, 32))
+    assert ok.returncode == 0 and "GATE PASSED" in ok.stdout, ok.stdout + ok.stderr
+    assert "rows dropped 0.500" in ok.stdout
+    off = _run_limb_gate(tmp_path, "babi_rowdrop", _babi_diag(0.5, 5))
+    assert off.returncode == 1 and "far from carry_row_dropout" in off.stdout
+    flag = _run_limb_gate(tmp_path, "babi_rowdrop", _babi_diag(0.5, 32), p="0.8")
+    assert flag.returncode == 1 and "expected 0.8" in flag.stdout
+    babi = _run_limb_gate(tmp_path, "babi", _babi_diag(0.5, 32))
+    assert babi.returncode == 1 and "never drops rows" in babi.stdout
+    assert _run_limb_gate(tmp_path, "babi", _babi_diag(0.0, 0)).returncode == 0

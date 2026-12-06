@@ -51,7 +51,19 @@
 #               teacher = the probe's best (last k tokens of g-1, carry prev|cur),
 #               a frozen copy of the branch weights, lambda ramped 0 -> 1 over
 #               the first 500 updates (past the 96-step LR warm-up).
-#   All three are read against babi (same branch, pack, seed: losses pair per
+#   sbatch --array=14 --export=ALL,ROWDROP_P=0.5,RUN_SUFFIX=-p50 pace/pm_limbs.sbatch
+#   sbatch --array=14 --export=ALL,ROWDROP_P=0.8,RUN_SUFFIX=-p80 pace/pm_limbs.sbatch
+#   babi_rowdrop = babi + --cortex.carry_row_dropout ROWDROP_P (2026-12-06): in
+#               training the READ omits each carried row (E and Z columns) w.p.
+#               p, as eviction would; the stored carry is untouched.  Indicated
+#               by the restore probe on babi@46558 (pm_limb_readout RESTORE=1):
+#               RETENTION (rows put back, a 5-8 fact reads like a d=1 one: far
+#               0.97) AND QUORUM (R ~linear in the chunk's rows present: 9+
+#               R_4/R_16 0.30), so the 2-3 rows that survive at d 5-8 are read at
+#               ~1/6 strength.  A two-point sweep: p 0.5 keeps ~8 of a chunk's 16
+#               rows, p 0.8 ~3 (the probe's K 2-4).  Read with RESTORE=1: the
+#               R-vs-K curve should flatten and own R at 5-8 rise.
+#   All are read against babi (same branch, pack, seed: losses pair per
 #   update) and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
 #   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
 #
@@ -241,14 +253,15 @@ source pace/final_5b_common.sh
 OUT_DIR=${OUT_DIR:-cortex-pm}         # its own wandb project and scratch dir
 final5b_shared
 
-LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb babi_distill)
+LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb babi_distill babi_rowdrop)
 IDX=${SLURM_ARRAY_TASK_ID:-0}
 LIMB=${LIMBS[$IDX]}
-if [ -z "$LIMB" ]; then echo "no limb at index $IDX (use --array=0-13)"; exit 0; fi
+if [ -z "$LIMB" ]; then echo "no limb at index $IDX (use --array=0-14)"; exit 0; fi
 # babi branches the 48 h v2 run, so it is rebuilt with that run's knobs
 # (score-head count = pairing; a mismatch would not load) and its step.
-case "$LIMB" in babi|babi_age|babi_xb|babi_distill) IS_BABI=1 ;; *) IS_BABI="" ;; esac
+case "$LIMB" in babi|babi_age|babi_xb|babi_distill|babi_rowdrop) IS_BABI=1 ;; *) IS_BABI="" ;; esac
 XB_FRAC=${XB_FRAC:-0.25}
+ROWDROP_P=${ROWDROP_P:-0.5}
 DISTILL_LAMBDA=${DISTILL_LAMBDA:-1.0}
 # babi_distill re-run (2026-12-04, header): defaults = the original limb.
 # DISTILL_FROM = the teacher probe's decision.json; it sets the teacher's
@@ -316,7 +329,7 @@ case "$LIMB" in
 esac
 case "$LIMB" in
     recall|recall_ctrl) DATA_PATH=$RECALL_DATA ;;
-    babi|babi_ctrl|babi_age|babi_xb|babi_distill) DATA_PATH=$BABI_DATA ;;
+    babi|babi_ctrl|babi_age|babi_xb|babi_distill|babi_rowdrop) DATA_PATH=$BABI_DATA ;;
     *)                  DATA_PATH=$MIX_DATA ;;
 esac
 BRANCH_PATH="cortex-5b/$PARENT_RUN/checkpoint_$PARENT_STEP"
@@ -386,12 +399,13 @@ else
         edrop) READ="--cortex.e_carry_read true  --cortex.latent_carry_read true  --cortex.e_dropout 0.25" ;;
         lownorm) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.e_read_norm_target $LOWNORM_TARGET" ;;
         carrydrop) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.carry_dropout $CARRYDROP_P" ;;
-        v2capwarm|babi|babi_age|babi_xb|babi_distill) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.prefix_memory gated_v2 --cortex.v2_pairing $V2_PAIRING --cortex.e_store_norm_target $E_CAP --cortex.warm_p $WARM_P --cortex.warm_max_chunks $WARM_MAX --cortex.v2_age_prior $V2_AGE_PRIOR" ;;
+        v2capwarm|babi|babi_age|babi_xb|babi_distill|babi_rowdrop) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.prefix_memory gated_v2 --cortex.v2_pairing $V2_PAIRING --cortex.e_store_norm_target $E_CAP --cortex.warm_p $WARM_P --cortex.warm_max_chunks $WARM_MAX --cortex.v2_age_prior $V2_AGE_PRIOR" ;;
         *)     READ="--cortex.e_carry_read true  --cortex.latent_carry_read true  --cortex.e_dropout 0.0" ;;
     esac
     case "$LIMB" in
         babi_age) READ="$READ --cortex.carry_age_pos true" ;;
         babi_xb)  READ="$READ --cortex.carry_xbatch_frac $XB_FRAC" ;;
+        babi_rowdrop) READ="$READ --cortex.carry_row_dropout $ROWDROP_P" ;;
         babi_distill) READ="$READ --cortex.distill_lambda $DISTILL_LAMBDA --cortex.distill_prev_tokens $DISTILL_PREV --cortex.distill_teacher_carry $DISTILL_CARRY --cortex.distill_frozen_teacher $DISTILL_FROZEN --cortex.distill_ramp_steps $DISTILL_RAMP" ;;
     esac
     ARM_ARGS="$ARM_ARGS $READ"
@@ -480,7 +494,7 @@ fi
 # 0.250 -> 0.264; job 16397263_9 failed on it), so there is no init to check.
 BETA0=$V2_AGE_PRIOR
 { [ -n "$IS_BABI" ] || [ -n "$RESUME_PATH" ]; } && BETA0=inherited
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" <<'GATE'
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), sys.argv[7], sys.argv[8]
@@ -580,6 +594,22 @@ if limb == "babi_xb":
         notes.append(f"carry_xbatch_frac {want_xf}: rows swapped per forward {sum(xr) / len(xr):.2f}")
 elif xf and max(xf) != 0.0:
     fails.append(f"z_carry_xbatch_frac {max(xf)} on limb {limb}, which never swaps rows")
+rp_, rd, rc = vals("z_carry_row_dropout"), vals("z_carry_rowdrop_rows"), vals("z_carry_rows_carried")
+if limb == "babi_rowdrop":
+    want_rp = float(sys.argv[14])
+    if not rp_ or abs(rp_[-1] - want_rp) > 1e-6:
+        fails.append(f"z_carry_row_dropout {rp_[-1:] or None}, expected {want_rp}")
+    elif not rd or sum(rc) == 0:
+        fails.append("carry_row_dropout configured but no read ever dropped a row")
+    else:
+        # counts of the LAST forward before each record; the pooled share
+        # estimates p (rows of all ~80 records, so a loose band)
+        share = sum(rd) / sum(rc)
+        notes.append(f"carry_row_dropout {want_rp}: rows dropped {share:.3f} of {sum(rc)} carried")
+        if abs(share - want_rp) > 0.1:
+            fails.append(f"rows dropped {share:.3f}, far from carry_row_dropout {want_rp}")
+elif rp_ and max(rp_) != 0.0:
+    fails.append(f"z_carry_row_dropout {max(rp_)} on limb {limb}, which never drops rows")
 dl, dk = vals("distill_lambda"), vals("distill_kl")
 if limb == "babi_distill":
     want_dl = float(sys.argv[10])
@@ -603,7 +633,7 @@ if limb == "babi_distill":
                      f"lambda_eff {le[0]:.3f} -> {le[-1]:.3f}")
 elif dl or dk:
     fails.append(f"limb {limb} logged distill diagnostics it should not have")
-if limb in ("v2capwarm", "babi", "babi_age", "babi_xb", "babi_distill"):
+if limb in ("v2capwarm", "babi", "babi_age", "babi_xb", "babi_distill", "babi_rowdrop"):
     if not rr:
         fails.append("v2_replace_rate absent: the gated_v2 merge never ran")
     else:

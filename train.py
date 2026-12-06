@@ -420,6 +420,9 @@ class CLISettings:
             # carry_xbatch_frac = L1+contrast (training-only crossbatch swap).
             carry_age_pos=False,
             carry_xbatch_frac=0.0,
+            # `babi_rowdrop` (2026-12-06): the read omits each carried row
+            # w.p. p, training only (0 = off).
+            carry_row_dropout=0.0,
             # L2 `distill` (second wave): loss_g += distill_lambda *
             # KL(teacher || student), teacher = the same weights on
             # [chunk g-1 | chunk g] with the carry that entered g-1
@@ -1367,7 +1370,7 @@ def startup(cfg: CLISettings):
                    # Phase 1 conditional limbs.  carry_age_pos persists HARD:
                    # rebuilt without it, the read sees every row at position 0
                    # and the tokens one bucket-count lower than it trained on.
-                   "carry_age_pos", "carry_xbatch_frac",
+                   "carry_age_pos", "carry_xbatch_frac", "carry_row_dropout",
                    # L2: training-only, persisted as carry_dropout is.
                    "distill_lambda", "distill_prev_tokens", "distill_teacher_carry",
                    "distill_frozen_teacher", "distill_ramp_steps",

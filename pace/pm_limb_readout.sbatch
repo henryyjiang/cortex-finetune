@@ -58,6 +58,10 @@
 #     [15] babi_distill (pm_limbs --array=13, L2): the same battery; the teacher
 #         KL is training-only, so it reads as babi.  GATE_MID=1 STOP_BABI=45558
 #         for its midpoint as on babi.
+#     [16] babi_rowdrop (pm_limbs --array=14, 2026-12-06): the same battery
+#         (row dropout is training-only, so it reads as babi); pass the limb's
+#         RUN_SUFFIX (-p50 / -p80).  Its deciding read is RESTORE=1 (the R-vs-K
+#         curve, below), so submit that too; GATE_MID=1 for row 6.
 #     [11] babi / [12] babi_ctrl (2026-11-29, pm_limbs --array=9-10): the
 #         probe_plan_20261129 Phase 2 gate battery -- PG-19 val NLL, MC,
 #         BABILong qa1-qa3 1k-32k, LongMemEval, and on babi also depth/ and
@@ -107,10 +111,10 @@ cd $SLURM_SUBMIT_DIR
 source pace/pm_common.sh
 pm_env
 
-LIMBS=(both eonly zonly edrop recall recall_ctrl ref_cortex ref_control lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb babi_distill)
+LIMBS=(both eonly zonly edrop recall recall_ctrl ref_cortex ref_control lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb babi_distill babi_rowdrop)
 IDX=${SLURM_ARRAY_TASK_ID:-0}
 LIMB=${LIMBS[$IDX]}
-[ -n "$LIMB" ] || { echo "no task at index $IDX (use --array=0-15)"; exit 0; }
+[ -n "$LIMB" ] || { echo "no task at index $IDX (use --array=0-16)"; exit 0; }
 LOWNORM_TARGET=${LOWNORM_TARGET:-4.5}
 E_CAP=${E_CAP:-82}                    # pm_limbs' default: what v2capwarm trained at
 V2_PAIRING=${V2_PAIRING:-paired}      # what the limb trained with (pm_limbs V2_PAIRING)
@@ -120,7 +124,7 @@ BABILONG_MAX=${BABILONG_MAX:-250}
 STOP=${STOP:-40146}
 # babi branched the 48 h v2 run (independent pairing) at 44558; babi_ctrl
 # branched c-chunked at 38146, so it keeps STOP 40146
-case "$LIMB" in babi|babi_age|babi_xb|babi_distill) IS_BABI=1 ;; *) IS_BABI="" ;; esac
+case "$LIMB" in babi|babi_age|babi_xb|babi_distill|babi_rowdrop) IS_BABI=1 ;; *) IS_BABI="" ;; esac
 [ -n "$IS_BABI" ] && { STOP=${STOP_BABI:-46558}; V2_PAIRING=independent; }
 RECALL_VAL=${RECALL_VAL:-data/pg19_val_recall_len4096}
 RC_ALL=0
@@ -157,7 +161,7 @@ if not tg or abs(tg[-1] - float(sys.argv[2])) > 1e-6:
 print(f"    lownorm znorm_target {sys.argv[2]} confirmed against its diag")
 CHECK
                     ;;
-                v2capwarm|babi|babi_age|babi_xb|babi_distill)
+                v2capwarm|babi|babi_age|babi_xb|babi_distill|babi_rowdrop)
                     [ "$LIMB" = "babi_age" ] && SETS="$SETS --set carry_age_pos=true"
                     # gated_v2 sets the score heads' shape: rebuilt as gated it
                     # would load with 3 unexpected keys and score the old ring.
@@ -207,7 +211,7 @@ content_tests() {
 local TT=""
 [ "$T" = "8" ] || TT="_T$T"
 case "$LIMB" in
-    both|edrop|recall|lownorm|v2capwarm|babi|babi_age|babi_xb|babi_distill)
+    both|edrop|recall|lownorm|v2capwarm|babi|babi_age|babi_xb|babi_distill|babi_rowdrop)
         step "Z content (E on, T $T)"
         python evals/eval_carry_2x2.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
             --data "$PG19_VAL" --n_chunks 8 --T "$T" --max_examples 400 --dtype float32 \
@@ -219,7 +223,7 @@ case "$LIMB" in
             --z_null donor --cells E0Z1,E0Z0 --out_dir "$RES/z_content$TT" || RC_ALL=$? ;;
 esac
 case "$LIMB" in
-    both|eonly|edrop|recall|lownorm|v2capwarm|babi|babi_age|babi_xb|babi_distill)
+    both|eonly|edrop|recall|lownorm|v2capwarm|babi|babi_age|babi_xb|babi_distill|babi_rowdrop)
         step "E content (T $T)"
         python evals/eval_carry_2x2.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
             --data "$PG19_VAL" --n_chunks 8 --T "$T" --max_examples 400 --dtype float32 \
@@ -306,7 +310,7 @@ fi
 # 4 from babilong_qa3 + longmemeval, 5 from val_nll / mc / depth.
 if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     if [ "${GATE_MID:-}" = "1" ]; then
-        [ -n "$IS_BABI" ] || { echo "GATE_MID=1 is for the memory limbs (--array=11,13,14,15)"; exit 1; }
+        [ -n "$IS_BABI" ] || { echo "GATE_MID=1 is for the memory limbs (--array=11,13-16)"; exit 1; }
         step "read probe at the midpoint (gate row 6)"
         python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
             --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
@@ -327,7 +331,7 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     #   sbatch --array=11 -t 6:00:00 --export=ALL,RESTORE=1 pace/pm_limb_readout.sbatch
     # -> $RES/restore.  ~2-3 h: the fact probe + fiw + four restore scorings.
     if [ "${RESTORE:-}" = "1" ]; then
-        [ -n "$IS_BABI" ] || { echo "RESTORE=1 is for the memory limbs (--array=11,13,14,15)"; exit 1; }
+        [ -n "$IS_BABI" ] || { echo "RESTORE=1 is for the memory limbs (--array=11,13-16)"; exit 1; }
         step "oracle retention: the fact chunk with K of its rows, qa1 2k-16k (8 x 512, T $T)"
         python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
             --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
@@ -339,7 +343,7 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     # Gate row 7 (the Z row): content tests only, at this T.  Here, not with
     # [10]'s CONTENT_ONLY below: the babi battery exits before reaching it.
     if [ "${CONTENT_ONLY:-}" = "1" ]; then
-        [ -n "$IS_BABI" ] || { echo "CONTENT_ONLY=1 needs a memory limb (--array=11,13,14,15)"; exit 1; }
+        [ -n "$IS_BABI" ] || { echo "CONTENT_ONLY=1 needs a memory limb (--array=11,13-16)"; exit 1; }
         content_tests
         echo "=== pm_read $LIMB (CONTENT_ONLY, T $T) finished rc=$RC_ALL -> $RES ==="
         exit $RC_ALL
