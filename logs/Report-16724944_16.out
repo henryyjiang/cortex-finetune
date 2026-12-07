@@ -1,0 +1,23 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-06-2026 17:36:25
+Job ID:    16724944
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+ERROR: no cortex-pm/pm-babi_rowdrop-p50/checkpoint_46558/chkpt.pt -- did pm_limbs[16] finish?
+---------------------------------------
+Begin Slurm Epilog: Dec-06-2026 17:36:28
+Job ID:        16724944
+Array Job ID:  16724944_16
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=00:01:12,vmem=0,walltime=00:00:09,mem=38484K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-02-014-16-0
+---------------------------------------
