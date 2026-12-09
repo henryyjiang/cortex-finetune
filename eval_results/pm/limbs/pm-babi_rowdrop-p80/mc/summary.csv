@@ -1,0 +1,6 @@
+task,correct,total,accuracy
+hellaswag,5933,10042,0.5908
+winogrande,702,1267,0.5541
+arc_easy,275,570,0.4825
+arc_challenge,95,299,0.3177
+piqa,1331,1838,0.7242
