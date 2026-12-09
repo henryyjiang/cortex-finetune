@@ -443,6 +443,7 @@ def main() -> int:
     n = len(ds) if args.max_examples == 0 else min(args.max_examples, len(ds))
 
     per_depth: dict[int, list[float]] = {d: [] for d in args.depths}
+    per_rows: dict[int, list[int]] = {d: [] for d in args.depths}   # dataset row of each delta
     intact_nll: list[float] = []
     n_used = 0
     for si in range(n):
@@ -499,6 +500,7 @@ def main() -> int:
             if damaged[-1][0] is None:
                 continue
             per_depth[d].append(damaged[-1][0] - intact[-1][0])
+            per_rows[d].append(si)
         n_used += 1
         if n_used % 10 == 0:
             print(f"  {n_used} samples", flush=True)
@@ -525,8 +527,10 @@ def main() -> int:
     }
     for d in args.depths:
         m, lo, hi = paired_ci(per_depth[d], args.boot, args.seed)
+        # per-row deltas: a run on the other channel pairs with this one by row
         report["depths"][str(d)] = {"mean_nats": m, "ci_lo": lo, "ci_hi": hi,
-                                    "n": len(per_depth[d])}
+                                    "n": len(per_depth[d]),
+                                    "rows": per_rows[d], "deltas": per_depth[d]}
 
     print(f"\n{'=' * 78}")
     print(f"I(d) -- nats/token that chunk N-d's carry contribution is worth at "

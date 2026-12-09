@@ -340,6 +340,26 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
         echo "=== pm_read $LIMB (RESTORE) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/restore ==="
         exit $RC_ALL
     fi
+    # HORIZON=1 (2026-12-09, long-term plan stage 1, problem 5): how far back
+    # E and Z each still matter, never measured on v2 (the Oct v1 battery: Z
+    # d 1-2, E d 3-5).  I(d), d 1-7 on PG-19: another document's write swapped
+    # in for ONE chunk's E (or Z) only (evals/eval_influence_horizon.py).  Both
+    # runs score the same 200 rows with the same s0 seeds, so they pair per row.
+    # Reading PRE-REGISTERED in tools/stage1_reading.py (Z's far share vs E's).
+    #   sbatch --array=11 -t 5:00:00 --export=ALL,HORIZON=1 pace/pm_limb_readout.sbatch
+    # -> $RES/horizon_e, $RES/horizon_z.  ~1 h per channel at 200 rows.
+    if [ "${HORIZON:-}" = "1" ]; then
+        [ -n "$IS_BABI" ] || { echo "HORIZON=1 is for the memory limbs (--array=11,13-16)"; exit 1; }
+        for CH in e z; do
+            step "influence horizon, channel $CH: I(d), d 1-7, PG-19 (T $T)"
+            python evals/eval_influence_horizon.py --model_name "$MODEL" --checkpoint "$CKPT" \
+                $SETS --data "$PG19_VAL" --n_chunks 8 --depths 1 2 3 4 5 6 7 \
+                --damage donor --damage_channel "$CH" --T "$T" --max_examples 200 \
+                --dtype float32 --out_dir "$RES/horizon_$CH" || RC_ALL=$?
+        done
+        echo "=== pm_read $LIMB (HORIZON) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/horizon_{e,z} ==="
+        exit $RC_ALL
+    fi
     # Gate row 7 (the Z row): content tests only, at this T.  Here, not with
     # [10]'s CONTENT_ONLY below: the babi battery exits before reaching it.
     if [ "${CONTENT_ONLY:-}" = "1" ]; then

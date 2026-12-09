@@ -170,6 +170,12 @@ class CLISettings:
     # Pass this ONLY on the link that switches corpus.  Every later same-corpus
     # link must restore its position or it replays the pack from the top.
     reset_dataset_position: bool = False
+    # branch_keep_data_position: a branch normally reads its pack from row 0
+    # (it switches corpus).  A branch that stays on the parent's pack AND seed
+    # (so the same permutation) can keep the parent's cursor instead, and read
+    # the rows the parent never reached rather than replay them
+    # (pace/pm_limbs.sbatch FROM_BABI=1, 2026-12-09).
+    branch_keep_data_position: bool = False
     parquet_dataset_max_tokens: Optional[int] = None
     ignore_past_scheduler: bool = False
     mean_recurrence_schedule: dict[float, Any] = field(
@@ -581,6 +587,9 @@ class CLISettings:
             "resume_path continues THIS run; branch_path starts a new arm from "
             "another run.  Set exactly one."
         )
+        assert self.branch_path or not self.branch_keep_data_position, (
+            "branch_keep_data_position only applies to a branch_path run "
+            "(a resume always restores its cursor)")
         # Retired mechanisms: refuse to START a run on one.  The check lives here
         # rather than in cortex_graft.CortexMemory because the graft is also the
         # LOAD path for every Track-A and B1 checkpoint, whose config.json still
@@ -1111,7 +1120,13 @@ def load_checkpoint(state, cfg, device, branch: bool = False):
     if fresh:
         agg.update(optimizer_step=0, total_tokens=0,
                    total_tokens_with_loss=0, elapsed_time=0.0)
-    if branch:
+    if branch and cfg.branch_keep_data_position:
+        # Same pack and seed as the parent (CLISettings.branch_keep_data_position):
+        # carry on from its cursor, so the branch reads the rows it never reached.
+        if is_main_process():
+            print(f"[data] branch_keep_data_position: continuing the parent's "
+                  f"cursor {agg['data_start_step']:,} in {cfg.preprocessed_data_path}")
+    elif branch:
         agg["data_start_step"] = 1        # fresh corpus, read it from the top
     elif cfg.reset_dataset_position:
         # Same run, new corpus (see CLISettings.reset_dataset_position).  The

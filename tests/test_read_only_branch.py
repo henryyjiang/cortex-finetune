@@ -63,3 +63,12 @@ def test_the_failure_mode_is_real():
     s1 = torch.optim.lr_scheduler.LambdaLR(one, partial(lam, k=1))
     with pytest.raises(IndexError):
         s1.load_state_dict(s2.state_dict())
+
+
+def test_a_branch_keeps_its_parents_cursor_only_when_asked():
+    """pm_limbs FROM_BABI (2026-12-09): a branch on the parent's own pack and
+    seed continues its cursor; every other branch still reads from row 0."""
+    body = _load_checkpoint_body()
+    keep = body.index("if branch and cfg.branch_keep_data_position:")
+    assert keep < body.index('agg["data_start_step"] = 1        # fresh corpus')
+    assert "branch_keep_data_position: bool = False" in _src()

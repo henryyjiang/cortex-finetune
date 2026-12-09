@@ -63,6 +63,24 @@
 #               ~1/6 strength.  A two-point sweep: p 0.5 keeps ~8 of a chunk's 16
 #               rows, p 0.8 ~3 (the probe's K 2-4).  Read with RESTORE=1: the
 #               R-vs-K curve should flatten and own R at 5-8 rise.
+#               RESULT 2026-12-09: both NEGATIVE.  Trained from v2-long, the read
+#               never formed (swap-E +0.006 vs babi +0.75, R 0 at every K).
+#   FROM_BABI=1 (2026-12-09, long-term plan stage 1): branch the TRAINED babi
+#               limb (pm-babi@46558) instead of v2-long@44558, so dropout acts
+#               on a read that already exists.  Seed 75 + --branch_keep_data_position
+#               continue babi's own cursor: the next 2,000 updates read the 8,000
+#               pack rows babi never reached (no replay).  Stop 48558, midpoint
+#               47558.  Fresh optimizer moments and a fresh 96-step warm-up, the
+#               same for all three, so they pair per update with each other (not
+#               with babi).  Needs a RUN_SUFFIX.  Three limbs, ~2.4 h each:
+#     sbatch --array=9  --export=ALL,FROM_BABI=1,RUN_SUFFIX=-fb pace/pm_limbs.sbatch
+#     sbatch --array=14 --export=ALL,FROM_BABI=1,ROWDROP_P=0.1,RUN_SUFFIX=-fb10 pace/pm_limbs.sbatch
+#     sbatch --array=14 --export=ALL,FROM_BABI=1,ROWDROP_P=0.2,RUN_SUFFIX=-fb20 pace/pm_limbs.sbatch
+#               pm-babi-fb = babi trained on to 4,000 updates (the p = 0 control
+#               and plan problem 3, the read ceiling); -fb10/-fb20 = rowdrop at
+#               Henry's 10-20% (plan problem 1a).  Read each with
+#               pm_limb_readout RESTORE=1 STOP_BABI=48558, then
+#               tools/stage1_reading.py, PRE-REGISTERED there before any result.
 #   All are read against babi (same branch, pack, seed: losses pair per
 #   update) and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
 #   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
@@ -283,6 +301,18 @@ if [ -n "$IS_BABI" ]; then
     PARENT_STEP=${PARENT_STEP:-44558}
     V2_PAIRING=independent; V2_AGE_PRIOR=0.25
 fi
+# FROM_BABI=1 (header): branch the trained babi limb at 46558, not v2-long.
+FROM_BABI=${FROM_BABI:-}
+BABI_ROWS_READ=8000                   # babi's cursor: its 2,000 updates x 4 rows
+if [ -n "$FROM_BABI" ]; then
+    case "$LIMB" in babi|babi_rowdrop) ;; *)
+        echo "FROM_BABI=1 is for babi (continued) and babi_rowdrop, not $LIMB"; exit 1 ;; esac
+    [ -n "${RUN_SUFFIX:-}" ] || {
+        echo "FROM_BABI=1 needs a RUN_SUFFIX: without one it would write into pm-$LIMB"; exit 1; }
+    [ "${LIMB_SEED:-75}" = "75" ] || {
+        echo "FROM_BABI=1 continues babi's seed-75 permutation; LIMB_SEED=$LIMB_SEED reads other rows"; exit 1; }
+    PARENT_STEP=46558
+fi
 
 PARENT_STEP=${PARENT_STEP:-38146}
 CELL_STEPS=${CELL_STEPS:-2000}
@@ -334,6 +364,7 @@ case "$LIMB" in
 esac
 BRANCH_PATH="cortex-5b/$PARENT_RUN/checkpoint_$PARENT_STEP"
 [ -n "$IS_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-v2capwarm-long/checkpoint_$PARENT_STEP"
+[ -n "$FROM_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-babi/checkpoint_$PARENT_STEP"
 RUN_NAME=pm-${LIMB}${RUN_SUFFIX:-}
 
 [ -f "$BRANCH_PATH/chkpt.pt" ] || { echo "ERROR: no chkpt.pt under $BRANCH_PATH"; exit 1; }
@@ -343,6 +374,7 @@ RUN_NAME=pm-${LIMB}${RUN_SUFFIX:-}
 # Branch from the parent on the first link; a later link resumes this run
 # (optimizer, the fresh schedule, data cursor and step all restored).
 CHAIN="--branch_path $BRANCH_PATH --ignore_past_scheduler true"
+[ -n "$FROM_BABI" ] && CHAIN="$CHAIN --branch_keep_data_position true"
 if [ -n "$RESUME_PATH" ]; then
     [ -f "$RESUME_PATH/chkpt.pt" ] || { echo "ERROR: no chkpt.pt under RESUME_PATH=$RESUME_PATH"; exit 1; }
     case "$RESUME_PATH" in
@@ -360,9 +392,13 @@ if [ -e "$OUT_DIR/$RUN_NAME/checkpoint_$STOP_AT_STEP/chkpt.pt" ]; then
     echo "  a second copy rather than overwrite the first."; exit 1
 fi
 # The pack must hold CELL_STEPS x LIMB_BATCH rows or the exhaustion guard
-# fires at the end of a 2-hour job.
+# fires at the end of a 2-hour job.  FROM_BABI starts babi's cursor in: its
+# 16,000-row pack holds exactly babi's 8,000 + these 8,000 (margin 1.0: the
+# stop fires on the last row, before the loader can run dry).
+PACK_ARGS=""
+[ -n "$FROM_BABI" ] && PACK_ARGS="--resume_rows $BABI_ROWS_READ --margin 1.0"
 python tools/check_pack.py --data "$DATA_PATH" --steps "$CELL_STEPS" \
-    --batch_size "$LIMB_BATCH" || { echo "REFUSING: pack too small"; exit 1; }
+    --batch_size "$LIMB_BATCH" $PACK_ARGS || { echo "REFUSING: pack too small"; exit 1; }
 
 if [ "$LIMB" = "recall_ctrl" ] || [ "$LIMB" = "babi_ctrl" ]; then
     ARM_ARGS="--cortex.use_memory false"

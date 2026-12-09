@@ -250,3 +250,25 @@ def test_gate_row_7_content_runs_on_the_babi_limbs_at_any_T():
     assert ct.count("|babi|babi_age|babi_xb|babi_distill|babi_rowdrop)") == 2     # Z and E content
     assert '[ "$T" = "8" ] || TT="_T$T"' in ct
     assert ct.count('_content$TT"') == 3
+
+
+def test_from_babi_branches_the_trained_limb_and_continues_its_cursor():
+    """Long-term plan stage 1 (2026-12-09): FROM_BABI limbs branch pm-babi@46558
+    on babi's seed and cursor, refuse without a RUN_SUFFIX (they would write
+    into pm-babi), and size the pack check from babi's cursor."""
+    s = open(os.path.join(ROOT, "pace/pm_limbs.sbatch"), encoding="utf-8").read()
+    assert '[ -n "$FROM_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-babi/checkpoint_$PARENT_STEP"' in s
+    assert '[ -n "$FROM_BABI" ] && CHAIN="$CHAIN --branch_keep_data_position true"' in s
+    assert "needs a RUN_SUFFIX" in s and '[ "${LIMB_SEED:-75}" = "75" ]' in s
+    assert 'PACK_ARGS="--resume_rows $BABI_ROWS_READ --margin 1.0"' in s
+    # FROM_BABI overrides the v2-long parent, so it must come after that block
+    assert s.index("PARENT_STEP=${PARENT_STEP:-44558}") < s.index("    PARENT_STEP=46558")
+    assert s.index("    PARENT_STEP=46558") < s.index("STOP_AT_STEP=$(( PARENT_STEP + CELL_STEPS ))")
+
+
+def test_horizon_readout_runs_both_channels_on_the_babi_limbs():
+    r = open(os.path.join(ROOT, "pace/pm_limb_readout.sbatch"), encoding="utf-8").read()
+    babi = r[r.index('if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then'):]
+    h = babi[babi.index('if [ "${HORIZON:-}" = "1" ]; then'):babi.index('step "val NLL pg19"')]
+    assert "for CH in e z; do" in h and '--damage_channel "$CH"' in h
+    assert '--out_dir "$RES/horizon_$CH"' in h and "--depths 1 2 3 4 5 6 7" in h
