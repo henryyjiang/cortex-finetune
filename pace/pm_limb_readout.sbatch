@@ -183,6 +183,26 @@ if not en or max(abs(v - cap) for v in en) > 0.02 * cap:
     sys.exit(f"ERROR: pm-v2capwarm carried E at {en[:1]}..{en[-1:]}, rebuilding at cap {cap}")
 print(f"    v2capwarm: gated_v2 and E cap {cap} confirmed against its diag")
 CHECK
+                    # stage 2 (2026-12-11): rebuild the write the limb trained
+                    # with (WRITE_W / WRITE_LOCAL), read off its diag.  Diags
+                    # before then lack both fields: 16 rows, whole-chunk slots.
+                    WSETS=$(python - "cortex-pm/$LIMB_RUN/cortex_diag.jsonl" <<'CHECK'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+w = {int(r["z_write_width"]) for r in rows if r.get("z_write_width")}
+s = {int(r["z_write_segments"]) for r in rows if r.get("z_write_segments") is not None}
+if len(w) > 1 or len(s) > 1:
+    sys.exit(f"ERROR: the limb's write changed mid-run: width {sorted(w)}, segments {sorted(s)}")
+out = []
+if w and w != {16}:
+    out.append(f"--set accum_vecs={w.pop()}")
+if s and s != {0}:
+    out.append(f"--set write_segments={s.pop()} --set write_global=4 --set write_margin=16")
+print(" ".join(out))
+CHECK
+) || exit 1
+                    [ -n "$WSETS" ] && echo "    write rebuilt from the diag: $WSETS"
+                    SETS="$SETS $WSETS"
                     ;;
             esac
         fi ;;
@@ -338,6 +358,25 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
             --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
             --T "$T" --restore 2 4 8 16 --out_dir "$RES/restore" || RC_ALL=$?
         echo "=== pm_read $LIMB (RESTORE) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/restore ==="
+        exit $RC_ALL
+    fi
+    # ANATOMY=1 (2026-12-11): how one chunk's written rows divide its content
+    # (evals/row_anatomy.py), the baseline for the segment-local write limb
+    # (WRITE_LOCAL) and the same read on it.  Within-write rank, per-slot
+    # decoding by the fact's quarter, write attention per quarter, and restores
+    # of one slot GROUP of the local map (ANATOMY_GROUPS "segments global",
+    # default 4 4: own quarter / opposite quarter / global / own + global).
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,ANATOMY=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    # -> $RES/anatomy.  ~3-4 h: the fact probe + six restore scorings.
+    if [ "${ANATOMY:-}" = "1" ]; then
+        [ -n "$IS_BABI" ] || { echo "ANATOMY=1 is for the memory limbs (--array=11,13-16)"; exit 1; }
+        step "row anatomy: the fact chunk's rows by quarter, qa1 2k-16k (8 x 512, T $T)"
+        python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+            --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
+            --T "$T" --anatomy --restore 4 "${ANATOMY_W:-16}" \
+            --restore_groups ${ANATOMY_GROUPS:-4 4} --out_dir "$RES/anatomy" || RC_ALL=$?
+        echo "=== pm_read $LIMB (ANATOMY) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/anatomy ==="
         exit $RC_ALL
     fi
     # HORIZON=1 (2026-12-09, long-term plan stage 1, problem 5): how far back

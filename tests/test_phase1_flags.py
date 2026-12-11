@@ -154,7 +154,7 @@ def test_babi_rowdrop_is_wired_through_both_launchers():
     assert args.index('"$ROWDROP_P"') + 1 == 14 and "float(sys.argv[14])" in s
 
 
-def _run_limb_gate(tmp_path, limb, rows, p="0.5"):
+def _run_limb_gate(tmp_path, limb, rows, p="0.5", local="0", width="16"):
     """pm_limbs.sbatch's GATE heredoc, run as the launcher runs it."""
     import json
     import subprocess
@@ -164,7 +164,7 @@ def _run_limb_gate(tmp_path, limb, rows, p="0.5"):
     diag = tmp_path / "cortex_diag.jsonl"
     diag.write_text("".join(json.dumps(r) + "\n" for r in rows))
     args = [str(diag), limb, "78.9", "0.5", "82", "0.75", "inherited", "independent",
-            "0.25", "1.0", "512", "prev", "false", p]
+            "0.25", "1.0", "512", "prev", "false", p, local, width]
     return subprocess.run([sys.executable, "-c", gate, *args], capture_output=True, text=True)
 
 
@@ -174,7 +174,8 @@ def _babi_diag(p, dropped, carried=64, n=40):
              "z_carry_row_dropout": p, "z_carry_rowdrop_rows": dropped,
              "z_carry_rows_carried": carried if p else 0,
              "v2_replace_rate": 1.0, "v2_n_units": 2, "warm_share": 0.7,
-             "warm_mean_depth": 10.0, "z_e_carried_norm": 82.0} for _ in range(n)]
+             "warm_mean_depth": 10.0, "z_e_carried_norm": 82.0,
+             "z_write_segments": 0, "z_write_local_n": 0, "z_write_width": 16} for _ in range(n)]
 
 
 def test_the_limb_gate_checks_the_measured_row_drop(tmp_path):

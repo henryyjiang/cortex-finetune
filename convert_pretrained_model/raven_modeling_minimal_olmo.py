@@ -439,7 +439,13 @@ class CausalSelfAttention(torch.nn.Module):
         if past_key_values is not None:
             k, v = past_key_values.update(k, v, block_idx)
 
-        if mask is not None:
+        if isinstance(mask, torch.Tensor):
+            # cortex write_segments: dense bool [S, S], True = attend
+            if q.shape[2] != k.shape[2]:
+                raise RuntimeError("a dense attention mask reached a cached, non-square call")
+            y = torch.nn.functional.scaled_dot_product_attention(
+                q, k, v, attn_mask=mask, dropout_p=0.0, enable_gqa=True)
+        elif mask is not None:
             y: torch.Tensor = flex_attention(q, k, v, block_mask=mask)  # type: ignore
         else:
             if q.shape[2] < k.shape[2]:
@@ -732,6 +738,10 @@ class RavenForCausalLM(RavenPreTrainedModel, GenerationMixin):
                 input_embeds, position_ids, self.emb_scale,
                 write=prefix_write, read=prefix_read,
             )
+            # segment-local write slots (cortex write_segments): a dense [S, S]
+            # bool mask for every block; None = plain causal, as before
+            if hasattr(self.cortex, "write_attn_mask"):
+                prepared_attn_mask = self.cortex.write_attn_mask()
 
         freqs_cis = self.rotary_emb(input_embeds, position_ids)
 

@@ -357,6 +357,10 @@ def latent_runtime(cortex) -> dict:
         "carry_row_dropout": float(getattr(cortex, "carry_row_dropout", 0.0)),
         "carry_rowdrop_rows": int(getattr(cortex, "_rowdrop_rows", 0)),
         "carry_rows_carried": int(getattr(cortex, "_rows_carried", 0)),
+        # segment-local writes: the config, and forwards that really applied the mask
+        "write_segments": int(getattr(cortex, "write_segments", 0)),
+        "write_local_n": int(getattr(cortex, "_write_local_n", 0)),
+        "write_width": int(getattr(cortex, "_n_sum", 0)),
         # THE Z-ONLY ARM, recorded for the reason znorm_target is recorded below:
         # it is a CONFIG FLAG and not a stored parameter, so a read-out rebuilt
         # with E on would splice real E rows into an arm that never trained with

@@ -54,3 +54,36 @@ def test_q3_z_outlasts_e_when_its_influence_reaches_further():
     assert s1.q3(Z, E)["verdict"] == "E OUTLASTS Z"
     dead = {d: {r: -0.01 for r in rows} for d in s1.NEAR}
     assert s1.q3(E, dead)["verdict"].startswith("UNREAD")
+
+
+# -- stage 2 (2026-12-11): Q4 = 4-row writes, Q5 = quarter-local writes --------
+
+def _with_groups(items: dict, own: float, other: float, seed: int = 0) -> dict:
+    """Add the anatomy groups: own / other quarter restores recover `own` / `other`."""
+    rng = random.Random(seed)
+    for it in items.values():
+        n = rng.gauss(0, 0.05)
+        it["restore"]["groups"] = {"own": {"nll": 2 - own + n}, "other": {"nll": 2 - other + n}}
+    return items
+
+
+def test_q4_reads_each_models_whole_chunk_for_the_guard():
+    twin = _items(0.1)
+    w4 = _items(0.4, seed=1)
+    for it in w4.values():                         # a 4-row write: K = 16 does not exist
+        it["restore"]["k"] = {"4": {"nll": 1.5}}
+    r = s1.q4(w4, twin)
+    assert r["guard"] and r["verdict"] == "HELPS"
+    for it in w4.values():
+        it["restore"]["k"]["4"]["nll"] = 1.95      # 4 rows lost the chunk
+    assert s1.q4(w4, twin)["verdict"] == "READ LOST"
+
+
+def test_q5_coverage_is_own_quarter_minus_opposite_quarter():
+    twin = _with_groups(_items(0.1), 0.2, 0.2)
+    local = _with_groups(_items(0.1, seed=1), 0.4, 0.1, seed=1)
+    r = s1.q5(local, twin)
+    assert r["coverage_verdict"] == "LOCAL" and r["verdict"] == "NO CHANGE"
+    assert abs(r["coverage_twin"][0]) < 0.05 and 0.7 < r["own_share"] < 0.9
+    flat = _with_groups(_items(0.1, seed=2), 0.2, 0.2, seed=2)
+    assert s1.q5(flat, twin)["coverage_verdict"] == "NOT LOCAL"

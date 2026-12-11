@@ -76,6 +76,21 @@
 #     sbatch --array=9  --export=ALL,FROM_BABI=1,RUN_SUFFIX=-fb pace/pm_limbs.sbatch
 #     sbatch --array=14 --export=ALL,FROM_BABI=1,ROWDROP_P=0.1,RUN_SUFFIX=-fb10 pace/pm_limbs.sbatch
 #     sbatch --array=14 --export=ALL,FROM_BABI=1,ROWDROP_P=0.2,RUN_SUFFIX=-fb20 pace/pm_limbs.sbatch
+#   WRITE_LOCAL=1 / WRITE_W=4 (2026-12-11, stage 2, Henry's design; whole-chunk
+#               eviction was dropped: a 4-chunk buffer is useless).  Two writes
+#               meant to keep part of a chunk when only some of its rows
+#               survive.  babi + FROM_BABI=1 only, so pm-babi-fb is the twin.
+#               WRITE_LOCAL: --cortex.write_segments 4 (cortex_memory/write_local.py):
+#               12 slots see one quarter of the chunk each (3 per quarter, +- 16
+#               tokens), the last 4 see all of it.  Tokens are untouched.  NEEDS
+#               the modeling file in $MODEL refreshed from convert_pretrained_model
+#               (train.py refuses an old snapshot).  WRITE_W=4: each chunk written
+#               as 4 rows (summary_emb sliced to its first 4 into
+#               pm-babi/checkpoint_46558_w4), so the 64 slots hold 16 chunks.
+#     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_BABI=1,WRITE_LOCAL=1,RUN_SUFFIX=-fblocal pace/pm_limbs.sbatch
+#     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_BABI=1,WRITE_W=4,RUN_SUFFIX=-fbw4 pace/pm_limbs.sbatch
+#               Read: local with ANATOMY=1, w4 with RESTORE=1 (STOP_BABI=48558),
+#               then tools/stage1_reading.py Q5 / Q4 (pre-registered there).
 #               pm-babi-fb = babi trained on to 4,000 updates (the p = 0 control
 #               and plan problem 3, the read ceiling); -fb10/-fb20 = rowdrop at
 #               Henry's 10-20% (plan problem 1a).  Read each with
@@ -313,6 +328,16 @@ if [ -n "$FROM_BABI" ]; then
         echo "FROM_BABI=1 continues babi's seed-75 permutation; LIMB_SEED=$LIMB_SEED reads other rows"; exit 1; }
     PARENT_STEP=46558
 fi
+# WRITE_LOCAL / WRITE_W (header): one write change per limb, babi from babi only.
+WRITE_LOCAL=${WRITE_LOCAL:-}
+WRITE_W=${WRITE_W:-16}
+if [ -n "$WRITE_LOCAL" ] || [ "$WRITE_W" != "16" ]; then
+    { [ -n "$FROM_BABI" ] && [ "$LIMB" = "babi" ]; } || {
+        echo "WRITE_LOCAL / WRITE_W are babi limbs with FROM_BABI=1 (twin pm-babi-fb)"; exit 1; }
+    [ -n "$WRITE_LOCAL" ] && [ "$WRITE_W" != "16" ] && {
+        echo "WRITE_LOCAL and WRITE_W together: one change per limb"; exit 1; }
+    case "$WRITE_W" in 4|8|16) ;; *) echo "WRITE_W=$WRITE_W: 4 or 8 (must divide the 64 slots)"; exit 1 ;; esac
+fi
 
 PARENT_STEP=${PARENT_STEP:-38146}
 CELL_STEPS=${CELL_STEPS:-2000}
@@ -368,6 +393,12 @@ BRANCH_PATH="cortex-5b/$PARENT_RUN/checkpoint_$PARENT_STEP"
 RUN_NAME=pm-${LIMB}${RUN_SUFFIX:-}
 
 [ -f "$BRANCH_PATH/chkpt.pt" ] || { echo "ERROR: no chkpt.pt under $BRANCH_PATH"; exit 1; }
+# WRITE_W: summary_emb is the one W-shaped weight; keep its first WRITE_W rows
+if [ "$WRITE_W" != "16" ] && [ -z "$RESUME_PATH" ]; then
+    SLICED="${BRANCH_PATH}_w$WRITE_W"
+    [ -f "$SLICED/chkpt.pt" ] || python tools/slice_summary_emb.py --src "$BRANCH_PATH"         --dst "$SLICED" --n_vec "$WRITE_W" || { echo "ERROR: slicing summary_emb failed"; exit 1; }
+    BRANCH_PATH=$SLICED
+fi
 [ -d "$DATA_PATH" ] || { echo "ERROR: no such pack: $DATA_PATH"
     case "$DATA_PATH" in "$RECALL_DATA"|"$BABI_DATA") echo "  build it first: bash pace/pm_prep_packs.sh" ;; esac
     exit 1; }
@@ -442,6 +473,9 @@ else
         babi_age) READ="$READ --cortex.carry_age_pos true" ;;
         babi_xb)  READ="$READ --cortex.carry_xbatch_frac $XB_FRAC" ;;
         babi_rowdrop) READ="$READ --cortex.carry_row_dropout $ROWDROP_P" ;;
+        babi)
+            [ -n "$WRITE_LOCAL" ] && READ="$READ --cortex.write_segments 4 --cortex.write_global 4 --cortex.write_margin 16"
+            [ "$WRITE_W" != "16" ] && READ="$READ --cortex.accum_vecs $WRITE_W --cortex.accum_max $(( WRITE_W * CROSS_CHUNKS ))" ;;
         babi_distill) READ="$READ --cortex.distill_lambda $DISTILL_LAMBDA --cortex.distill_prev_tokens $DISTILL_PREV --cortex.distill_teacher_carry $DISTILL_CARRY --cortex.distill_frozen_teacher $DISTILL_FROZEN --cortex.distill_ramp_steps $DISTILL_RAMP" ;;
     esac
     ARM_ARGS="$ARM_ARGS $READ"
@@ -530,7 +564,7 @@ fi
 # 0.250 -> 0.264; job 16397263_9 failed on it), so there is no init to check.
 BETA0=$V2_AGE_PRIOR
 { [ -n "$IS_BABI" ] || [ -n "$RESUME_PATH" ]; } && BETA0=inherited
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" <<'GATE'
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), sys.argv[7], sys.argv[8]
@@ -669,6 +703,20 @@ if limb == "babi_distill":
                      f"lambda_eff {le[0]:.3f} -> {le[-1]:.3f}")
 elif dl or dk:
     fails.append(f"limb {limb} logged distill diagnostics it should not have")
+ws_, wl, ww = vals("z_write_segments"), vals("z_write_local_n"), vals("z_write_width")
+if sys.argv[15] not in ("", "0"):
+    if set(ws_) != {4}:
+        fails.append(f"z_write_segments {sorted(set(ws_))}, expected {{4}}")
+    if not wl or wl[-1] <= 0:
+        fails.append("write_segments set but no forward applied the local write mask: "
+                     "the modeling file in the model dir predates write_attn_mask")
+    else:
+        notes.append(f"local write mask applied on {wl[-1]} forwards")
+elif ws_ and max(ws_) > 0:
+    fails.append(f"z_write_segments {max(ws_)} on a limb without WRITE_LOCAL")
+want_w = int(sys.argv[16])
+if limb not in ("recall_ctrl", "babi_ctrl") and {int(v) for v in ww if v} != {want_w}:
+    fails.append(f"z_write_width {sorted({int(v) for v in ww if v})}, expected {{{want_w}}}")
 if limb in ("v2capwarm", "babi", "babi_age", "babi_xb", "babi_distill", "babi_rowdrop"):
     if not rr:
         fails.append("v2_replace_rate absent: the gated_v2 merge never ran")

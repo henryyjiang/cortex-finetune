@@ -105,6 +105,10 @@ from read_probe import (  # noqa: E402
     oracle_carry, print_restore, print_summary, restore_carry, summarize,
     summarize_restore,
 )
+from row_anatomy import (  # noqa: E402
+    WriteAttn, fact_position, group_slots, print_anatomy, summarize_anatomy,
+    within_write,
+)
 
 PROV_COS = 0.999          # a kept row matches its write to fp32 rounding
 
@@ -139,7 +143,8 @@ def _logp(X: torch.Tensor, W: torch.Tensor) -> torch.Tensor:
 
 
 def cv_probe(X: torch.Tensor, y, n_cls: int, folds: int = 5,
-             l2_grid=(1e-4, 1e-3, 1e-2, 1e-1), seed: int = 0) -> dict:
+             l2_grid=(1e-4, 1e-3, 1e-2, 1e-1), seed: int = 0,
+             return_correct: bool = False) -> dict:
     """K-fold CV accuracy of a linear probe on X [n, d], best L2 on the grid.
 
     Features are standardized on each training fold.  Best-of-grid is
@@ -153,22 +158,27 @@ def cv_probe(X: torch.Tensor, y, n_cls: int, folds: int = 5,
     order = torch.randperm(n, generator=torch.Generator().manual_seed(seed))
     fold_of = torch.empty(n, dtype=torch.long)
     fold_of[order] = torch.arange(n) % folds
-    per_l2 = {}
+    per_l2, hit = {}, {}
     for l2 in l2_grid:
         correct, ll = 0, 0.0
+        hit[l2] = torch.zeros(n, dtype=torch.bool)
         for k in range(folds):
             tr, te = fold_of != k, fold_of == k
             mu, sd = X[tr].mean(0), X[tr].std(0).clamp_min(1e-8)
             W = _fit_lr((X[tr] - mu) / sd, y[tr], n_cls, l2)
             lp = _logp((X[te] - mu) / sd, W)
+            hit[l2][te] = lp.argmax(-1) == y[te]
             correct += int((lp.argmax(-1) == y[te]).sum())
             ll += float(-lp.gather(1, y[te][:, None]).sum())
         per_l2[l2] = {"acc": correct / n, "logloss": ll / n}
     best = max(per_l2, key=lambda k: per_l2[k]["acc"])
     counts = torch.bincount(y, minlength=n_cls).double()
-    return {"n": n, "acc": per_l2[best]["acc"],
-            "logloss": per_l2[best]["logloss"], "l2": best,
-            "majority": float(counts.max() / n), "per_l2": per_l2}
+    out = {"n": n, "acc": per_l2[best]["acc"],
+           "logloss": per_l2[best]["logloss"], "l2": best,
+           "majority": float(counts.max() / n), "per_l2": per_l2}
+    if return_correct:
+        out["correct"] = hit[best].tolist()
+    return out
 
 
 def slot_probe(X: torch.Tensor, y, n_cls: int, **kw) -> dict:
@@ -181,7 +191,11 @@ def slot_probe(X: torch.Tensor, y, n_cls: int, **kw) -> dict:
     if any(a is None for a in accs):
         return {"n": per[0]["n"], "acc": None, "note": "too few items"}
     j = max(range(len(accs)), key=accs.__getitem__)
-    return {**per[j], "best_slot": j, "per_slot_acc": accs}
+    corr = [p.pop("correct") for p in per if "correct" in p]
+    out = {**per[j], "best_slot": j, "per_slot_acc": accs}
+    if corr:
+        out["per_slot_correct"] = corr
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -427,7 +441,8 @@ def restore_veto(final, prov, writes, src, hidden, dual, store) -> dict:
 
 
 def restore_item(model, tok, it, final, writes, prov, hidden, dual, cands,
-                 num_steps, ks, own_ranked, store, seed, fiw=None) -> dict:
+                 num_steps, ks, own_ranked, store, seed, fiw=None,
+                 groups=None) -> dict:
     """Gold NLL and top-1 with the fact chunk holding exactly K of its W rows,
     per K (read_probe.restore_carry).  An unchanged carry reuses the own
     score.  fiw: the read probe's fact-in-window NLL when it already ran."""
@@ -453,6 +468,9 @@ def restore_item(model, tok, it, final, writes, prov, hidden, dual, cands,
             channels.append((sl, prov[ch]["chunk"], prov[ch]["slot"],
                              writes[src][w], pool))
     for k in ks:
+        if k > W:                        # a narrower write (WRITE_W=4): K = W already holds it all
+            out["skips"].append(f"restore_{k}:wider_than_write")
+            continue
         built = restore_carry(fin, channels, src, perm[:min(k, W)])
         if built is None:
             out["skips"].append(f"restore_{k}:unbuildable")
@@ -472,6 +490,20 @@ def restore_item(model, tok, it, final, writes, prov, hidden, dual, cands,
                             "restored": [i["restored"] for i in info],
                             "neutral_fill": [i["neutral_fill"] for i in info],
                             "evicted": evicted}
+    # row anatomy: only one GROUP of the fact chunk's rows back (row_anatomy.py)
+    for name, slots in (groups or {}).items():
+        built = restore_carry(fin, channels, src, slots)
+        if built is None:
+            out["skips"].append(f"group_{name}:unbuildable")
+            continue
+        m, info = built
+        changed = any(i["restored"] or i["neutral_fill"] for i in info)
+        ranked = own_ranked if not changed else ranked_of(
+            it["final_ids"], store(m[None].to(device=final.device, dtype=final.dtype)))
+        out.setdefault("groups", {})[name] = {
+            "nll": gold_nll(ranked, it["gold"]),
+            "top1": margins(ranked, cands, it["gold"])["top1"],
+            "changed": changed, "slots": list(slots)}
     return out
 
 
@@ -538,6 +570,15 @@ def parse_args(argv=None):
     p.add_argument("--read_sites", default=None,
                    help="comma list of block labels the locate verdict uses "
                         "(default: every core layer at the last two iterations)")
+    p.add_argument("--anatomy", action="store_true",
+                   help="row anatomy (evals/row_anatomy.py): within-write "
+                        "similarity, per-slot decoding by the fact's segment, "
+                        "write attention; with --restore, the group coverage")
+    p.add_argument("--restore_groups", type=int, nargs=2, default=None,
+                   metavar=("SEGMENTS", "GLOBAL"),
+                   help="with --restore: also restore only one group of the fact "
+                        "chunk's rows, groups from the local write map "
+                        "(cortex_memory/write_local.py), e.g. 4 4")
     p.add_argument("--restore", type=int, nargs="+", default=None, metavar="K",
                    help="oracle retention: score the question with the fact "
                         "chunk holding exactly K of its W written rows per "
@@ -602,6 +643,18 @@ def main(argv=None) -> int:
             print("[read_probe] no transformer to shadow: attention conditions "
                   "(locate, oracle_attn, sharpen) skipped", flush=True)
 
+    n_seg, n_glob = args.restore_groups or (4, 4)
+    if args.restore_groups and not args.restore:
+        refuse("--restore_groups needs --restore: the groups are oracle restores")
+    wattn = None
+    if args.anatomy:
+        if getattr(cortex, "write_segments", 0):
+            print("[anatomy] local write arm: its mask fixes the write attention, and "
+                  "the attention replica reproduces only plain causal attention -- "
+                  "write attention skipped", flush=True)
+        elif hasattr(inner, "transformer"):
+            wattn = WriteAttn(inner, args.T, n_seg)
+
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     items, skipped = [], {}
@@ -630,6 +683,10 @@ def main(argv=None) -> int:
             rec.reset()
             states = run_chain(model, it["prime_chunks"], num_steps, device,
                                buf=buf)
+            if getattr(cortex, "write_segments", 0) and not getattr(cortex, "_write_local_n", 0):
+                refuse("write_segments is on but no forward applied the local write "
+                       "mask: the modeling file in the model dir predates "
+                       "write_attn_mask (copy convert_pretrained_model's over it)")
             if len(rec.writes) != it["n_prime_chunks"]:
                 raise RuntimeError(f"{len(rec.writes)} merges recorded for "
                                    f"{it['n_prime_chunks']} priming chunks")
@@ -637,7 +694,9 @@ def main(argv=None) -> int:
             src, y = it["src_chunk"], cls[it["gold"].lower()]
             e_w = [w[0] for w in rec.writes]
             z_w = [w[1] for w in rec.writes] if dual else None
+            W_write = int(e_w[src].shape[0])
             chunk_ids = it["prime_chunks"][src][0]
+            fpos = fact_position(it, src, int(chunk_ids.numel()), n_seg)
             feats["text_bag"].append(wte[chunk_ids.to(wte.device)].detach()
                                      .float().mean(0).cpu())
             feats["e_write"].append(e_w[src].mean(0))
@@ -683,7 +742,6 @@ def main(argv=None) -> int:
                                      num_steps, args.alphas)
             rs = None
             if args.restore:
-                W_write = int(e_w[src].shape[0])
                 if restore_vetoes is None and all(
                         pv["valid"] and src in pv["chunk"] for pv in prov.values()):
                     restore_vetoes = restore_veto(final, prov, rec.writes, src,
@@ -691,7 +749,23 @@ def main(argv=None) -> int:
                 rs = restore_item(model, tok, it, final, rec.writes, prov, hidden,
                                   dual, cands_by_len[L], num_steps, args.restore,
                                   own, store, chain_seed(args.seed, it["id"]),
-                                  fiw=((rp or {}).get("nll") or {}).get("fiw"))
+                                  fiw=((rp or {}).get("nll") or {}).get("fiw"),
+                                  groups=(group_slots(W_write, n_seg, n_glob, fpos["seg"])
+                                          if args.restore_groups else None))
+            anat = None
+            if args.anatomy:
+                anat = {"e": within_write(e_w[src])}
+                if dual:
+                    anat["z"] = within_write(z_w[src])
+                if wattn is not None:
+                    # replay the fact chunk on the carry it read (after the
+                    # restores, which use rec.writes: this merge appends one)
+                    wattn.reset(fpos["tokens"])
+                    with torch.no_grad(), wattn:
+                        model(input_ids=it["prime_chunks"][src].to(device),
+                              num_steps=num_steps, return_m_cross=True,
+                              m_cross_in=states[src - 1] if src else None)
+                    anat["write_attn"] = wattn.profile()
             items.append({
                 "id": it["id"], "task": task, "length": L, "gold": it["gold"],
                 "entity": it["entity"], "y": y, "src": src,
@@ -701,7 +775,9 @@ def main(argv=None) -> int:
                 "own": margins(own, cands_by_len[L], it["gold"]),
                 "nocarry": margins(none, cands_by_len[L], it["gold"]),
                 "own_nll": gold_nll(own, it["gold"]), "read_probe": rp,
-                "restore": rs, "_final": final.detach().cpu(), "_final_ids": it["final_ids"]})
+                "fact_seg": fpos["seg"], "fact_frac": fpos["frac"],
+                "fact_tokens": fpos["tokens"], "chunk_len": int(chunk_ids.numel()),
+                "anatomy": anat, "restore": rs, "_final": final.detach().cpu(), "_final_ids": it["final_ids"]})
             n_ok += 1
         print(f"[{L}] {n_ok} items  ({time.time() - t0:.0f}s)", flush=True)
 
@@ -750,13 +826,15 @@ def main(argv=None) -> int:
     n_cls = len(rooms)
     P = lambda X, y: cv_probe(X, y, n_cls, args.folds, seed=args.seed)  # noqa: E731
     S = lambda X, y: slot_probe(X, y, n_cls, folds=args.folds, seed=args.seed)  # noqa: E731
+    Sc = lambda X, y: slot_probe(X, y, n_cls, folds=args.folds, seed=args.seed,  # noqa: E731
+                                 return_correct=args.anatomy)
     perm = torch.randperm(len(y_all), generator=torch.Generator()
                           .manual_seed(args.seed + 1))
     y_shuf = [y_all[i] for i in perm]
     probes = {"text_bag": P(torch.stack(feats["text_bag"]), y_all),
               "e_write": P(torch.stack(feats["e_write"]), y_all),
               "shuffled_e_write": P(torch.stack(feats["e_write"]), y_shuf),
-              "e_slot": S(torch.stack(feats["e_rows"]), y_all),
+              "e_slot": Sc(torch.stack(feats["e_rows"]), y_all),
               "shuffled_e_slot": S(torch.stack(feats["e_rows"]), y_shuf),
               "final_e": P(torch.stack(feats["final_e"]), y_all)}
     if prev["y"]:
@@ -769,7 +847,7 @@ def main(argv=None) -> int:
         probes["final_e_fact"] = P(torch.stack(fact_rows["e"]), fact_rows["y_e"])
     if dual:
         probes["z_write"] = P(torch.stack(feats["z_write"]), y_all)
-        probes["z_slot"] = S(torch.stack(feats["z_rows"]), y_all)
+        probes["z_slot"] = Sc(torch.stack(feats["z_rows"]), y_all)
         probes["shuffled_z_slot"] = S(torch.stack(feats["z_rows"]), y_shuf)
         probes["final_z"] = P(torch.stack(feats["final_z"]), y_all)
         if prev["y"]:
@@ -777,6 +855,10 @@ def main(argv=None) -> int:
         if fact_rows["y_z"] and prov_ok["z"]:
             probes["final_z_fact"] = P(torch.stack(fact_rows["z"]),
                                        fact_rows["y_z"])
+
+    slot_correct = {ch: probes[f"{ch}_slot"].pop("per_slot_correct")
+                    for ch in ("e", "z")
+                    if "per_slot_correct" in probes.get(f"{ch}_slot", {})}
 
     # ---- survival and read aggregates --------------------------------------
     survival = {}
@@ -831,6 +913,9 @@ def main(argv=None) -> int:
         res["restore"] = summarize_restore(items, dist_band, args.boot, args.seed,
                                            W_write)
         res["restore"]["vetoes"] = restore_vetoes
+    if args.anatomy:
+        res["anatomy"] = summarize_anatomy(items, dist_band, slot_correct, n_seg, n_glob,
+                                           W_write, args.boot, args.seed)
     with open(out_dir / "results.json", "w") as f:
         json.dump(res, f, indent=2)
     with open(out_dir / "items.jsonl", "w", encoding="utf-8") as f:
@@ -863,6 +948,8 @@ def main(argv=None) -> int:
         print_summary(res["read_probe"])
     if args.restore:
         print_restore(res["restore"])
+    if args.anatomy:
+        print_anatomy(res["anatomy"])
     print(f"-> {out_dir}  ({time.time() - t0:.0f}s)")
     return 0
 

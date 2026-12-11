@@ -274,7 +274,7 @@ def test_pm_limbs_trains_babi_distill_and_the_gate_reads_it_back():
     assert "DISTILL_PREV=512; DISTILL_CARRY=prev" in s
     assert "DISTILL_FROZEN=${DISTILL_FROZEN:-false}" in s and "DISTILL_RAMP=${DISTILL_RAMP:-0}" in s
     assert 'if not (d.get("pass") and d.get("sanity_ok")):' in s
-    assert '"$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" <<\'GATE\'' in s
+    assert '"$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" <<\'GATE\'' in s
     assert 'vals("distill_kl")' in s and 'vals("distill_prev_len")' in s
     r = _read("pace/pm_limb_readout.sbatch")
     rl = re.search(r"^LIMBS=\((.*)\)$", r, re.M).group(1).split()

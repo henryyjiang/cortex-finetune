@@ -429,6 +429,11 @@ class CLISettings:
             # `babi_rowdrop` (2026-12-06): the read omits each carried row
             # w.p. p, training only (0 = off).
             carry_row_dropout=0.0,
+            # segment-local write slots (2026-12-11, cortex_memory/write_local.py):
+            # the first accum_vecs - write_global slots split into write_segments
+            # groups that see only their part of the chunk (+- write_margin
+            # tokens); the last write_global see all of it.  0 = off.
+            write_segments=0, write_global=4, write_margin=16,
             # L2 `distill` (second wave): loss_g += distill_lambda *
             # KL(teacher || student), teacher = the same weights on
             # [chunk g-1 | chunk g] with the carry that entered g-1
@@ -704,7 +709,12 @@ class CLISettings:
                     # analogue of "raising accum_max moves the cliff, it does
                     # not train eviction".
                     lap = K // W
-                    assert self.cortex["cross_chunks"] >= 2 * lap, (
+                    # warm carry (B3) continues memory across micro-batches up
+                    # to warm_max_chunks deep, so it can supply the laps too
+                    # (WRITE_W=4: lap 16 > the 8-chunk chain)
+                    warm_laps = (float(self.cortex["warm_p"]) > 0
+                                 and int(self.cortex["warm_max_chunks"]) >= 2 * lap)
+                    assert self.cortex["cross_chunks"] >= 2 * lap or warm_laps, (
                         f"cortex.cross_chunks ({self.cortex['cross_chunks']}) "
                         f"must be at least 2 x the ring lap ({lap} = gate_slots "
                         f"{K} / accum_vecs {W}) = {2 * lap}, or the gate never "
@@ -1386,6 +1396,9 @@ def startup(cfg: CLISettings):
                    # rebuilt without it, the read sees every row at position 0
                    # and the tokens one bucket-count lower than it trained on.
                    "carry_age_pos", "carry_xbatch_frac", "carry_row_dropout",
+                   # write_segments persists HARD: an eval rebuilt without it
+                   # lets every write slot see the whole chunk again.
+                   "write_segments", "write_global", "write_margin",
                    # L2: training-only, persisted as carry_dropout is.
                    "distill_lambda", "distill_prev_tokens", "distill_teacher_carry",
                    "distill_frozen_teacher", "distill_ramp_steps",
@@ -1549,6 +1562,13 @@ def startup(cfg: CLISettings):
         if not stale:
             try:
                 stale = "prefix_pack" not in inspect.getsource(fwd)
+            except (OSError, TypeError):
+                pass
+        if not stale and cfg.cortex["write_segments"]:
+            # an older snapshot builds the graft (live) but never fetches the
+            # write mask: every slot would keep seeing the whole chunk
+            try:
+                stale = "write_attn_mask" not in inspect.getsource(fwd)
             except (OSError, TypeError):
                 pass
         if stale:

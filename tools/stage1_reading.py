@@ -38,6 +38,33 @@ UNREAD and gets no verdict.
              eval_results/pm/limbs/pm-babi_rowdrop-fb20/restore \
       --horizon eval_results/pm/limbs/pm-babi \
       --pads ../local_probes/pg19_pad_rows.json
+
+STAGE 2 (2026-12-11, written before any of its results; fix 1b was dropped:
+a 4-chunk buffer is useless).  Two limbs from pm-babi@46558 to 48558, each
+read against the same twin, pm-babi-fb:
+
+  Q4  WRITE_W=4 (pm-babi-fbw4): each chunk written as 4 rows, so the 64-slot
+      buffer holds 16 chunks instead of 4.  RESTORE=1 read-outs.
+      guard   its whole fact chunk at d = 1, R_4, >= GUARD_KEEP x the twin's
+              R_16, else READ LOST (4 rows could not hold the chunk)
+      verdict own R at d 5-8, w4 - twin: HELPS / HURTS / NO CHANGE
+      reported: R_4 at d = 1 on both (4 rows written as 4 vs 4 of 16 rows)
+  Q5  WRITE_LOCAL (pm-babi-fblocal): 12 of the 16 slots see one quarter of
+      the chunk each (3 per quarter), 4 see all of it.  ANATOMY=1 read-outs,
+      the twin's being the measurement run first.
+      guard   R_16 at d = 1 >= GUARD_KEEP x the twin's, else READ LOST
+      coverage  R with only the fact's own quarter's 3 rows back minus R with
+              the opposite quarter's 3 rows, paired over items: CI above 0
+              LOCAL, below 0 INVERTED, else NOT LOCAL.  The twin's same
+              difference is the baseline (its "quarters" are arbitrary slots)
+      far     own R at d 5-8, local - twin: HELPS / HURTS / NO CHANGE
+      reported: own-quarter R / all-rows R (how much of the chunk 3 rows carry)
+
+  python tools/stage1_reading.py \
+      --twin eval_results/pm/limbs/pm-babi-fb/restore \
+      --w4 eval_results/pm/limbs/pm-babi-fbw4/restore \
+      --twin_anatomy eval_results/pm/limbs/pm-babi-fb/anatomy \
+      --local eval_results/pm/limbs/pm-babi-fblocal/anatomy
 """
 from __future__ import annotations
 
@@ -92,24 +119,38 @@ def R(items: dict, k, b: str):
     return ratio_R([_cols(items[i], k) for i in pick(items, k, b)])
 
 
-def paired_diff(A: dict, B: dict, k, b: str):
-    """R_A - R_B on the items both hold, resampled jointly: (point, lo, hi, n)."""
-    ids = sorted(set(pick(A, k, b)) & set(pick(B, k, b)))
-    a = [_cols(A[i], k) for i in ids]
-    c = [_cols(B[i], k) for i in ids]
+def boot_diff(a: list, c: list):
+    """R(a) - R(c), rows paired by index, resampled jointly: (point, lo, hi, n)."""
     ra, rb = ratio_R(a), ratio_R(c)
     if ra is None or rb is None:
-        return None, None, None, len(ids)
+        return None, None, None, len(a)
     rng, boots = random.Random(SEED), []
     for _ in range(N_BOOT):
-        ix = [rng.randrange(len(ids)) for _ in ids]
+        ix = [rng.randrange(len(a)) for _ in a]
         x, y = ratio_R([a[j] for j in ix]), ratio_R([c[j] for j in ix])
         if x is not None and y is not None:
             boots.append(x - y)
     boots.sort()
     if len(boots) < 20:
-        return ra - rb, None, None, len(ids)
-    return ra - rb, boots[int(0.025 * len(boots))], boots[int(0.975 * len(boots)) - 1], len(ids)
+        return ra - rb, None, None, len(a)
+    return ra - rb, boots[int(0.025 * len(boots))], boots[int(0.975 * len(boots)) - 1], len(a)
+
+
+def paired_diff(A: dict, B: dict, k, b: str, kb=None):
+    """R_A(k) - R_B(kb, default k) on the items both hold, resampled jointly."""
+    kb = k if kb is None else kb
+    ids = sorted(set(pick(A, k, b)) & set(pick(B, kb, b)))
+    return boot_diff([_cols(A[i], k) for i in ids], [_cols(B[i], kb) for i in ids])
+
+
+def _gcols(it, g):
+    return it["swap"]["both"]["nll_gold"], it["restore"]["groups"][g]["nll"], it["restore"]["fiw"]
+
+
+def group_diff(items: dict, a: str, b: str):
+    """Within one model: R with group a back - R with group b back."""
+    ids = [i for i, it in items.items() if {a, b} <= set(it["restore"].get("groups") or {})]
+    return boot_diff([_gcols(items[i], a) for i in ids], [_gcols(items[i], b) for i in ids])
 
 
 def sign(lo, hi, up: str, down: str, flat: str) -> str:
@@ -135,6 +176,31 @@ def q2(fb: dict, start: dict) -> dict:
     return {"ceiling": c, "ceiling_verdict": sign(c[1], c[2], "RISES", "FALLS", "FLAT"),
             "R16_all": (R(fb, 16, "all"), R(start, 16, "all")),
             "erosion": e, "erosion_verdict": sign(e[1], e[2], "IMPROVES", "ERODES", "HOLDS")}
+
+
+def q4(w4: dict, twin: dict) -> dict:
+    r_w, r_t = R(w4, 4, "1"), R(twin, 16, "1")
+    guard = r_w is not None and r_t is not None and r_t > 0 and r_w >= GUARD_KEEP * r_t
+    p, lo, hi, n = paired_diff(w4, twin, "own", "5-8")
+    return {"R_full_d1": (r_w, r_t), "guard": guard, "own_5_8_diff": (p, lo, hi, n),
+            "R4_d1": (r_w, R(twin, 4, "1")),
+            "verdict": "READ LOST" if not guard else sign(lo, hi, "HELPS", "HURTS", "NO CHANGE")}
+
+
+def q5(local: dict, twin: dict) -> dict:
+    r_l, r_t = R(local, 16, "1"), R(twin, 16, "1")
+    guard = r_l is not None and r_t is not None and r_t > 0 and r_l >= GUARD_KEEP * r_t
+    cov, base = group_diff(local, "own", "other"), group_diff(twin, "own", "other")
+    far = paired_diff(local, twin, "own", "5-8")
+    ids = [i for i, it in local.items() if "own" in (it["restore"].get("groups") or {})
+           and "16" in it["restore"]["k"]]
+    r_own = ratio_R([_gcols(local[i], "own") for i in ids])
+    r_all = ratio_R([_cols(local[i], 16) for i in ids])
+    return {"R16_d1": (r_l, r_t), "guard": guard, "coverage": cov, "coverage_twin": base,
+            "coverage_verdict": sign(cov[1], cov[2], "LOCAL", "INVERTED", "NOT LOCAL"),
+            "own_share": None if r_own is None or not r_all else r_own / r_all,
+            "own_5_8_diff": far,
+            "verdict": "READ LOST" if not guard else sign(far[1], far[2], "HELPS", "HURTS", "NO CHANGE")}
 
 
 def load_horizon(path: str, pads: set) -> dict:
@@ -184,6 +250,9 @@ def main() -> int:
     p.add_argument("--drop", nargs="*", default=[], help="rowdrop-from-babi restore dirs")
     p.add_argument("--horizon", help="limb dir holding horizon_e/ and horizon_z/")
     p.add_argument("--pads", help="json list of PG-19 rows to drop from the horizon")
+    p.add_argument("--w4", help="Q4: pm-babi-fbw4 restore dir")
+    p.add_argument("--twin_anatomy", help="Q5: pm-babi-fb anatomy dir (the measurement)")
+    p.add_argument("--local", help="Q5: pm-babi-fblocal anatomy dir")
     p.add_argument("--out", help="write the readings here as json")
     a = p.parse_args()
     res, twin = {}, load_items(a.twin) if a.twin else None
@@ -205,6 +274,21 @@ def main() -> int:
         res["stage2"] = (f"1a: fewer-row read ({', '.join(win)})" if win
                          else "1b: whole-chunk eviction")
         print(f"STAGE 2 -> {res['stage2']}")
+    if a.w4 and twin:
+        r = res["Q4"] = q4(load_items(a.w4), twin)
+        print(f"Q4 w4 vs babi-fb\n  whole fact chunk d=1: R4 {_f(r['R_full_d1'][0])} vs twin R16 "
+              f"{_f(r['R_full_d1'][1])}  guard {'ok' if r['guard'] else 'FAIL'}\n  4 rows d=1: "
+              f"w4 {_f(r['R4_d1'][0])} vs 4 of the twin's 16 {_f(r['R4_d1'][1])}\n  own R 5-8 diff "
+              f"{_f(r['own_5_8_diff'][0])} [{_f(r['own_5_8_diff'][1])}, {_f(r['own_5_8_diff'][2])}] "
+              f"n={r['own_5_8_diff'][3]}\n  -> {r['verdict']}")
+    if a.local and a.twin_anatomy:
+        r = res["Q5"] = q5(load_items(a.local), load_items(a.twin_anatomy))
+        c, b, d = r["coverage"], r["coverage_twin"], r["own_5_8_diff"]
+        print(f"Q5 local vs babi-fb\n  R16 d=1 {_f(r['R16_d1'][0])} vs twin {_f(r['R16_d1'][1])}  "
+              f"guard {'ok' if r['guard'] else 'FAIL'}\n  own - other quarter {_f(c[0])} "
+              f"[{_f(c[1])}, {_f(c[2])}] n={c[3]} (twin {_f(b[0])} [{_f(b[1])}, {_f(b[2])}]) "
+              f"-> {r['coverage_verdict']}\n  own quarter / all rows {_f(r['own_share'])}\n"
+              f"  own R 5-8 diff {_f(d[0])} [{_f(d[1])}, {_f(d[2])}] n={d[3]}\n  -> {r['verdict']}")
     if a.horizon:
         pads = set(json.load(open(a.pads))) if a.pads else set()
         r = res["Q3"] = q3(load_horizon(os.path.join(a.horizon, "horizon_e"), pads),

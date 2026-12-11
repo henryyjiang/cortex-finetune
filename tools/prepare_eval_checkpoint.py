@@ -115,6 +115,8 @@ CORTEX_FLAGS = ("use_memory", "memory_slots", "memory_slots_iter", "memory_heads
                 # Phase 1 conditional limbs: carry_age_pos moves every position
                 # (an eval without it reads the rows at 0); xbatch is training-only.
                 "carry_age_pos", "carry_xbatch_frac", "carry_row_dropout",
+                # segment-local writes: without them the eval's slots see the whole chunk
+                "write_segments", "write_global", "write_margin",
                 # L2 distill: training-only, persisted as carry_dropout is.
                 "distill_lambda", "distill_prev_tokens", "distill_teacher_carry",
                 "distill_frozen_teacher", "distill_ramp_steps",

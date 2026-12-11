@@ -143,6 +143,7 @@ from cortex_memory.eos import compute_eos_masks, apply_write_reset, apply_valid_
 from cortex_memory.latent_read import (LatentRead, LatentRefresh,
                                        apply_designed_init as apply_latent_read_init)
 from cortex_memory.scratchpad import LatentScratchpad
+from cortex_memory.write_local import slot_segments, write_mask
 from cortex_memory.latent_embed import LatentEmbedRead
 
 
@@ -531,6 +532,15 @@ class CortexMemory(nn.Module):
         self.carry_row_dropout = float(
             getattr(config, "carry_row_dropout", 0.0) or 0.0)
         self._row_keep: Optional[torch.Tensor] = None   # rows this forward's read kept
+        # write_segments (2026-12-11): segment-local write slots,
+        # cortex_memory/write_local.py.  0 = every slot sees the whole chunk.
+        self.write_segments = int(getattr(config, "write_segments", 0) or 0)
+        self.write_global = int(getattr(config, "write_global", 4) or 0)
+        self.write_margin = int(getattr(config, "write_margin", 16) or 0)
+        self._write_segs: Optional[list] = None
+        self._write_mask: Optional[torch.Tensor] = None
+        self._write_mask_key, self._write_mask_cache = None, None
+        self._write_local_n = 0
         self._rowdrop_rows = 0
         self._rows_carried = 0
         # probe_plan_20261129 Phase 1 conditional limbs, both READ-side:
@@ -818,6 +828,13 @@ class CortexMemory(nn.Module):
             raise ValueError(
                 "cortex.carry_row_dropout omits carried rows of the prefix "
                 "splice; without --cortex.prefix_memory there are none.")
+        if self.write_segments:
+            if not pmode:
+                raise ValueError(
+                    "cortex.write_segments restricts the prefix summary slots; "
+                    "without --cortex.prefix_memory there are none.")
+            self._write_segs = slot_segments(int(getattr(config, "accum_vecs", 32)),
+                                             self.write_segments, self.write_global)
         if self.carry_row_dropout > 0 and (self.carry_dropout > 0 or self.e_dropout > 0):
             raise ValueError(
                 "cortex.carry_row_dropout with carry_dropout or e_dropout > 0 "
@@ -1423,7 +1440,29 @@ class CortexMemory(nn.Module):
         # unchanged -- it round-trips `n_prefix` into prefix_unpack as an opaque
         # count -- and `_n_carry_cols` is that total for in-graft consumers.
         self._n_pre, self._n_zpre, self._n_sum = n_pre, n_z, n_sum
+        # Segment-local write slots: the mask the modeling file fetches through
+        # write_attn_mask().  Only on forwards that append the summary slots.
+        self._write_mask = None
+        if self._write_segs is not None and n_sum:
+            if n_sum != len(self._write_segs):
+                raise ValueError(f"{n_sum} summary slots but write_segments maps "
+                                 f"{len(self._write_segs)}")
+            key = (n_pre + n_z, S, n_sum, str(packed.device))
+            if key != self._write_mask_key:
+                self._write_mask_key = key
+                self._write_mask_cache = write_mask(n_pre + n_z, S, self._write_segs,
+                                                    self.write_margin, packed.device)
+            self._write_mask = self._write_mask_cache
         return packed, pos, n_pre + n_z, n_sum
+
+    def write_attn_mask(self) -> Optional[torch.Tensor]:
+        """The attention mask the modeling file passes to every block: the
+        segment-local write mask on a forward that writes under write_segments,
+        else None (plain causal SDPA, unchanged).  Counted, so the limb gate can
+        prove a modeling-file snapshot actually applied it."""
+        if self._write_mask is not None:
+            self._write_local_n += 1
+        return self._write_mask
 
     @property
     def _n_carry_cols(self) -> int:
