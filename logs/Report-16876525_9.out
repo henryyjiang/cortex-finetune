@@ -1,0 +1,77 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-09-2026 11:20:45
+Job ID:    16876525
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_limbs
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+MASTER_PORT=40429
+pack      : data/pg19fw50_babi_train_len4096
+  rows    : 16,000  x 4097 ids/row (4096 usable)
+  tokens  : 0.066B
+budget    : 2,000 steps x 4 seq = 8,000 rows = 0.033B tokens
+coverage  : 2.00x the budget (+8,000 rows, +2,000 steps)
+
+OK: pack covers the budget with margin.
+=== POST-MORTEM LIMB | limb=babi | run=cortex-pm/pm-babi-fb ===
+    branch:   cortex-pm/pm-v2capwarm-long/checkpoint_44558  (step 44558 -> stop 46558, schedule horizon 46559, FRESH scheduler)
+    data:     data/pg19fw50_babi_train_len4096   (READ THIS LINE -- the only proof the pack arrived)
+    batch:    4 rows x micro 2  -> 32768000 tokens
+    lr:       x0.1 of the 5B peaks -> lr 5e-06 muon 0.0001 memory 5e-05 (constant after 96 warmup steps)
+    seed:     75   znorm_target: 78.9
+    limb:     --cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.prefix_memory gated_v2 --cortex.v2_pairing independent --cortex.e_store_norm_target 82 --cortex.warm_p 0.75 --cortex.warm_max_chunks 56 --cortex.v2_age_prior 0.25
+    chain:    --branch_path cortex-pm/pm-v2capwarm-long/checkpoint_44558 --ignore_past_scheduler true   saves every 22779 (-1 = only at the end)
+NVIDIA H200, 143771 MiB
+    commit:   643b7c8
+[W1209 11:21:17.442619481 CUDAAllocatorConfig.h:28] Warning: expandable_segments not supported on this platform (function operator())
+Wed Dec  9 11:21:11: Time to load libraries: 17.08 seconds.
+--------------------------------------------------------------------
+------------------ Launching run pm-babi-fb------------------
+--------------------------------------------------------------------
+--------------------------------------------------------------------
+Platform: linux, Python: 3.11.15, PyTorch: 2.5.1+cu121
+CPU threads: 8, GPUs: 1 on atl1-1-03-020-11-0.pace.gatech.edu.
+GPU : NVIDIA H200. CUDA: 12.1.
+[cortex] memory ON: K=0 K_iter=0 ccot_direct=False accum_ccot=False (vecs=16/max=128) gated_accum=False prefix_memory=gated_v2 gate(K=64,route=ring,norm=tanh,init=zero,fill=grow) v2(independent) latent(Z on, rule=absolute,band=1..9,renorm=none,read=embeds,EMBEDS(J4: Z as its own input_embeds columns),enc=staggered_state,znorm=78.9) prefix_pos=tail prefix_eos_reset=False cross_chunks=8 carry_grad_chunks=4 random_segments=False lora_rank=0
+[cortex] Z channel ON.  latent_depth_rule='absolute' is P0.7's question (evals/diag_depth_band.py): P0.1 measured the band at a SINGLE T and cannot say whether 'informative' tracks the absolute step or the fraction of the loop.  If P0.7 has not reported, this run is asserting an answer it does not have -- record which, in this run's sbatch header.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:05<00:05,  5.25s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:06<00:00,  2.91s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:06<00:00,  3.26s/it]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+wandb: [wandb.login()] Loaded credentials for https://api.wandb.ai from /storage/home/hcoda1/3/hjiang420/.netrc.
+wandb: Currently logged in as: henryyjiang42 (henryyjiang42-georgia-institute-of-technology) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.28.0
+wandb: Run data is saved locally in cortex-pm/wandb/run-20261209_112127-bjijbk7i
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run pm-babi-fb
+wandb: ⭐️ View project at https://wandb.ai/henryyjiang42-georgia-institute-of-technology/cortex-pm
+wandb: 🚀 View run at https://wandb.ai/henryyjiang42-georgia-institute-of-technology/cortex-pm/runs/bjijbk7i
+/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py:1020: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  ckpt = torch.load(f"{path}/chkpt.pt", map_location=device)
+[2026-12-09T11:25:10.091] error: *** JOB 16876525 ON atl1-1-03-020-11-0 CANCELLED AT 2026-12-09T11:25:10 DUE to SIGNAL Terminated ***
+---------------------------------------
+Begin Slurm Epilog: Dec-09-2026 11:25:12
+Job ID:        16876525
+Array Job ID:  16876525_9
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_limbs
+Resources:     cpu=8,gres/gpu:h200=1,mem=128G,node=1
+Rsrc Used:     cput=00:36:00,vmem=0,walltime=00:04:30,mem=16188324K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-03-020-11-0
+---------------------------------------
