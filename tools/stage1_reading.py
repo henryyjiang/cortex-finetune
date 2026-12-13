@@ -65,6 +65,40 @@ read against the same twin, pm-babi-fb:
       --w4 eval_results/pm/limbs/pm-babi-fbw4/restore \
       --twin_anatomy eval_results/pm/limbs/pm-babi-fb/anatomy \
       --local eval_results/pm/limbs/pm-babi-fblocal/anatomy
+
+Q6 (2026-12-13, written before any of its results).  Q4 and Q5 lost the read.
+Re-reading the twin's anatomy items showed why: its read runs on slots 3-5
+(those 3 rows restored alone give R 0.37 of all 16 rows' 0.43, at every
+distance), so a far fact is lost when THOSE rows are evicted.  Q6 asks, on
+pm-babi-fb@48558 with zero updates (RETAIN=1 read-out), whether a buffer that
+evicts the other rows first would keep far facts.  Per slot SET, on the same
+items:
+
+  guard     R_retain at d = 1 >= GUARD_KEEP x R_own at d = 1, else BROKEN (the
+            newest chunk is kept whole, so the rebuilt carry itself moved the read)
+  far       R_retain - R_own at d 5-8, paired: CI above 0 HELPS, below 0
+            HURTS, else NO CHANGE.  9+ the same, reported (a SET reaches
+            (64 - 16) / |SET| older chunks, so 9+ is partly out of reach)
+  verdict   PASS = guard, far HELPS and R_retain(5-8) >= RETAIN_TARGET;
+            HELPS, UNDER TARGET; NO CHANGE; HURTS; BROKEN
+  near      R_retain - R_own at d 2-4, reported: what dropping the recent
+            chunks' other rows costs
+  stale     R_retain - R_own at d 5-8 on the items whose retained carry holds
+            an earlier move of the same person the natural carry had lost,
+            reported (the read is age-blind: kept old facts can out-vote)
+  crowding  the SET restored alone into the fact chunk: share = R_set / R_full.
+            share(fact chunk holds >= 2 parsed facts) - share(1 fact), each
+            bucket bootstrapped on its own: CI below 0 CROWDED (the few content
+            slots hold less of a busier chunk), else NOT CROWDED; n/a under
+            CROWD_MIN_N items a bucket
+  next      a PASS set -> a buffer limb that keeps that many rows per old
+            chunk (its own pre-registration).  CROWDED on the set that passes
+            -> that limb must also give the write MORE long-lived slots than
+            the 2-3 the read uses today, so content can spread, not just keep
+            today's.  No PASS -> keeping content rows does not bring far facts
+            back at zero updates; read the stale line before anything else.
+
+  python tools/stage1_reading.py --retain eval_results/pm/limbs/pm-babi-fb/retain
 """
 from __future__ import annotations
 
@@ -74,6 +108,8 @@ import os
 import random
 
 GUARD_KEEP = 0.8
+RETAIN_TARGET = 0.30     # Q6: R at d 5-8 (the twin's slots 3-5 restored alone: 0.40)
+CROWD_MIN_N = 30         # Q6: items per fact-count bucket for a crowding verdict
 FAR, NEAR = range(5, 8), range(1, 8)
 N_BOOT, SEED = 2000, 0
 
@@ -203,6 +239,84 @@ def q5(local: dict, twin: dict) -> dict:
             "verdict": "READ LOST" if not guard else sign(far[1], far[2], "HELPS", "HURTS", "NO CHANGE")}
 
 
+def _rcols(it, n):
+    return it["swap"]["both"]["nll_gold"], it["restore"]["retain"][n]["nll"], it["restore"]["fiw"]
+
+
+def retain_diff(items: dict, n: str, b: str, sel=lambda it: True):
+    """Within one model: R with SET n's retained carry - R with the own carry."""
+    ids = [i for i, it in items.items() if n in (it["restore"].get("retain") or {})
+           and band(it["distance"]) == b and sel(it)]
+    return boot_diff([_rcols(items[i], n) for i in ids], [_cols(items[i], "own") for i in ids])
+
+
+def crowding(items: dict, n: str):
+    """share(>= 2 facts) - share(1 fact), share = R(SET alone) / R(whole chunk),
+    each bucket resampled on its own: (point, lo, hi, (n_busy, n_single))."""
+    def rows(pred):
+        out = []
+        for it in items.values():
+            g = (it["restore"].get("groups") or {}).get(f"set:{n}")
+            if g is None or not pred(it.get("src_facts", 1)):
+                continue
+            full = it["restore"]["k"][str(max(int(k) for k in it["restore"]["k"]))]["nll"]
+            d, f = it["swap"]["both"]["nll_gold"], it["restore"]["fiw"]
+            out.append(((d, g["nll"], f), (d, full, f)))
+        return out
+
+    def share(rows):
+        a, b = ratio_R([r[0] for r in rows]), ratio_R([r[1] for r in rows])
+        return None if a is None or b is None or b <= 0 else a / b
+    A, B = rows(lambda k: k >= 2), rows(lambda k: k <= 1)
+    sa, sb = share(A), share(B)
+    if len(A) < CROWD_MIN_N or len(B) < CROWD_MIN_N or sa is None or sb is None:
+        return None, None, None, (len(A), len(B))
+    rng, boots = random.Random(SEED), []
+    for _ in range(N_BOOT):
+        x = share([A[rng.randrange(len(A))] for _ in A])
+        y = share([B[rng.randrange(len(B))] for _ in B])
+        if x is not None and y is not None:
+            boots.append(x - y)
+    boots.sort()
+    if len(boots) < 20:
+        return sa - sb, None, None, (len(A), len(B))
+    return sa - sb, boots[int(0.025 * len(boots))], boots[int(0.975 * len(boots)) - 1], (len(A), len(B))
+
+
+def q6(items: dict) -> dict:
+    names = next((list(it["restore"]["retain"]) for it in items.values()
+                  if it["restore"].get("retain")), [])
+    out = {}
+    for n in names:
+        has = {i: it for i, it in items.items() if n in (it["restore"].get("retain") or {})}
+        r_ret = ratio_R([_rcols(it, n) for it in has.values() if band(it["distance"]) == "1"])
+        r_own = R(has, "own", "1")
+        guard = r_ret is not None and r_own is not None and r_own > 0 and r_ret >= GUARD_KEEP * r_own
+        far, far9 = retain_diff(items, n, "5-8"), retain_diff(items, n, "9+")
+        r_far = ratio_R([_rcols(it, n) for it in has.values() if band(it["distance"]) == "5-8"])
+        helps = sign(far[1], far[2], "HELPS", "HURTS", "NO CHANGE")
+        if not guard:
+            verdict = "BROKEN"
+        elif helps != "HELPS":
+            verdict = helps
+        elif r_far is not None and r_far >= RETAIN_TARGET:
+            verdict = "PASS"
+        else:
+            verdict = "HELPS, UNDER TARGET"
+        cr = crowding(items, n)
+        out[n] = {"R_d1": (r_ret, r_own), "guard": guard, "R_5_8": r_far,
+                  "far": far, "far_verdict": helps,
+                  "far_9plus": far9, "far_9plus_verdict": sign(far9[1], far9[2], "HELPS", "HURTS", "NO CHANGE"),
+                  "near_2_4": retain_diff(items, n, "2-4"),
+                  "stale_5_8": retain_diff(items, n, "5-8", lambda it, n=n: (
+                      it["restore"]["retain"][n]["conflict"]
+                      and not it["restore"]["retain"][n]["conflict_natural"])),
+                  "crowding": cr, "crowding_verdict": "n/a" if cr[1] is None else
+                  ("CROWDED" if cr[2] < 0 else "NOT CROWDED"),
+                  "verdict": verdict}
+    return out
+
+
 def load_horizon(path: str, pads: set) -> dict:
     """depth -> {row: delta} for one channel, pad rows dropped."""
     with open(os.path.join(path, "results.json"), encoding="utf-8") as fh:
@@ -253,6 +367,7 @@ def main() -> int:
     p.add_argument("--w4", help="Q4: pm-babi-fbw4 restore dir")
     p.add_argument("--twin_anatomy", help="Q5: pm-babi-fb anatomy dir (the measurement)")
     p.add_argument("--local", help="Q5: pm-babi-fblocal anatomy dir")
+    p.add_argument("--retain", help="Q6: pm-babi-fb retain dir (RETAIN=1 read-out)")
     p.add_argument("--out", help="write the readings here as json")
     a = p.parse_args()
     res, twin = {}, load_items(a.twin) if a.twin else None
@@ -289,6 +404,17 @@ def main() -> int:
               f"[{_f(c[1])}, {_f(c[2])}] n={c[3]} (twin {_f(b[0])} [{_f(b[1])}, {_f(b[2])}]) "
               f"-> {r['coverage_verdict']}\n  own quarter / all rows {_f(r['own_share'])}\n"
               f"  own R 5-8 diff {_f(d[0])} [{_f(d[1])}, {_f(d[2])}] n={d[3]}\n  -> {r['verdict']}")
+    if a.retain:
+        res["Q6"] = q6(load_items(a.retain))
+        ci = lambda t: f"{_f(t[0])} [{_f(t[1])}, {_f(t[2])}] n={t[3]}"  # noqa: E731
+        for n, r in res["Q6"].items():
+            print(f"Q6 retain SET {n}\n  R d=1 {_f(r['R_d1'][0])} vs own {_f(r['R_d1'][1])}  "
+                  f"guard {'ok' if r['guard'] else 'FAIL'}\n  R 5-8 {_f(r['R_5_8'])} "
+                  f"(target {RETAIN_TARGET}); retain - own 5-8 {ci(r['far'])} -> {r['far_verdict']}"
+                  f"\n  9+ {ci(r['far_9plus'])} -> {r['far_9plus_verdict']}"
+                  f"\n  near 2-4 {ci(r['near_2_4'])}\n  stale 5-8 {ci(r['stale_5_8'])}"
+                  f"\n  crowding share(>=2 facts) - share(1) {ci(r['crowding'])} -> "
+                  f"{r['crowding_verdict']}\n  -> {r['verdict']}")
     if a.horizon:
         pads = set(json.load(open(a.pads))) if a.pads else set()
         r = res["Q3"] = q3(load_horizon(os.path.join(a.horizon, "horizon_e"), pads),

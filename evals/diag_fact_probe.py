@@ -65,6 +65,13 @@ ORACLE RETENTION (--restore 2 4 8 16, 2026-12-05): the question reads a carry
   chunk's rows does the read need?  Results under "restore", reading line
   pre-registered in read_probe.py (RESTORE_KEEP / RESTORE_AGE / QUORUM_*).
 
+CONTENT-ROW RETENTION (--retain 3,4,5 3,5 0-7 3 5, needs --restore; 2026-12-13):
+  per SET, the question reads the E carry of a buffer that keeps the newest
+  chunk whole and evicts older chunks' rows outside SET first
+  (read_probe.retain_carry), and the fact chunk with only SET's rows back (a
+  restore group "set:SET").  Zero updates: the write is the checkpoint's own.
+  Results under "retain"; the verdicts are tools/stage1_reading.py Q6.
+
 USAGE
   python evals/diag_fact_probe.py --model_name ckpts/olmo-retrofit-cortex \
       --checkpoint cortex-pm/pm-v2capwarm-long/checkpoint_44558 $SETS \
@@ -102,8 +109,8 @@ from diag_babilong_dissect import (  # noqa: E402
 )
 from read_probe import (  # noqa: E402
     ORACLE_ROWS, ReadProbe, check_layout, chunk_classes, neutral_pool,
-    oracle_carry, print_restore, print_summary, restore_carry, summarize,
-    summarize_restore,
+    oracle_carry, print_restore, print_retain, print_summary, restore_carry,
+    retain_carry, summarize, summarize_restore, summarize_retain,
 )
 from row_anatomy import (  # noqa: E402
     WriteAttn, fact_position, group_slots, print_anatomy, summarize_anatomy,
@@ -442,9 +449,10 @@ def restore_veto(final, prov, writes, src, hidden, dual, store) -> dict:
 
 def restore_item(model, tok, it, final, writes, prov, hidden, dual, cands,
                  num_steps, ks, own_ranked, store, seed, fiw=None,
-                 groups=None) -> dict:
+                 groups=None, retain=None) -> dict:
     """Gold NLL and top-1 with the fact chunk holding exactly K of its W rows,
-    per K (read_probe.restore_carry).  An unchanged carry reuses the own
+    per K (read_probe.restore_carry), per slot group, and per retention set
+    (read_probe.retain_carry, E only).  An unchanged carry reuses the own
     score.  fiw: the read probe's fact-in-window NLL when it already ran."""
     def ranked_of(ids, m):
         return score_condition(model, tok, ids, cands, num_steps, m, it["id"])
@@ -504,6 +512,21 @@ def restore_item(model, tok, it, final, writes, prov, hidden, dual, cands,
             "nll": gold_nll(ranked, it["gold"]),
             "top1": margins(ranked, cands, it["gold"])["top1"],
             "changed": changed, "slots": list(slots)}
+    # content-row retention: E only, Z left as the buffer stored it
+    e, sl = prov["e"], slice(0, hidden)
+    natural = {e["chunk"][r] for r in range(fin.shape[0]) if bool(fin[r, sl].abs().sum() > 0)}
+    for name, slots in (retain or {}).items():
+        m, info = retain_carry(fin, sl, e["chunk"], e["slot"], [w[0] for w in writes], slots)
+        ranked = own_ranked if not info["changed"] else ranked_of(
+            it["final_ids"], store(m[None].to(device=final.device, dtype=final.dtype)))
+        held = set(info["row_chunks"])
+        out.setdefault("retain", {})[name] = {
+            "nll": gold_nll(ranked, it["gold"]),
+            "top1": margins(ranked, cands, it["gold"])["top1"],
+            "changed": info["changed"], "fact_rows": info["row_chunks"].count(src),
+            "n_chunks": len(held),
+            "conflict": any(classes.get(c) == "conflict" for c in held),
+            "conflict_natural": any(classes.get(c) == "conflict" for c in natural)}
     return out
 
 
@@ -583,7 +606,22 @@ def parse_args(argv=None):
                    help="oracle retention: score the question with the fact "
                         "chunk holding exactly K of its W written rows per "
                         "channel (K >= W = the full set), e.g. 2 4 8 16")
+    p.add_argument("--retain", type=parse_slot_set, nargs="+", default=None,
+                   metavar="SET",
+                   help="with --restore: content-row retention per slot SET "
+                        "(read_probe.retain_carry), e.g. 3,4,5 3,5 0-7 3 5")
     return p.parse_args(argv)
+
+
+def parse_slot_set(spec: str) -> list:
+    """'3,4,5' / '0-7' / '3' -> sorted unique slots."""
+    out = set()
+    for part in spec.split(","):
+        a, _, b = part.partition("-")
+        out.update(range(int(a), int(b or a) + 1))
+    if not out:
+        raise argparse.ArgumentTypeError(f"empty slot set {spec!r}")
+    return sorted(out)
 
 
 def main(argv=None) -> int:
@@ -646,6 +684,9 @@ def main(argv=None) -> int:
     n_seg, n_glob = args.restore_groups or (4, 4)
     if args.restore_groups and not args.restore:
         refuse("--restore_groups needs --restore: the groups are oracle restores")
+    if args.retain and not args.restore:
+        refuse("--retain needs --restore: its R needs the restore's fact-in-window score")
+    retain_sets = {",".join(map(str, s)): s for s in (args.retain or [])}
     wattn = None
     if args.anatomy:
         if getattr(cortex, "write_segments", 0):
@@ -695,6 +736,9 @@ def main(argv=None) -> int:
             e_w = [w[0] for w in rec.writes]
             z_w = [w[1] for w in rec.writes] if dual else None
             W_write = int(e_w[src].shape[0])
+            if retain_sets and max(max(s) for s in retain_sets.values()) >= W_write:
+                refuse(f"--retain {list(retain_sets)} names a slot outside the "
+                       f"{W_write}-row write")
             chunk_ids = it["prime_chunks"][src][0]
             fpos = fact_position(it, src, int(chunk_ids.numel()), n_seg)
             feats["text_bag"].append(wte[chunk_ids.to(wte.device)].detach()
@@ -746,12 +790,14 @@ def main(argv=None) -> int:
                         pv["valid"] and src in pv["chunk"] for pv in prov.values()):
                     restore_vetoes = restore_veto(final, prov, rec.writes, src,
                                                   hidden, dual, store)
+                groups = dict((group_slots(W_write, n_seg, n_glob, fpos["seg"]) or {})
+                              if args.restore_groups else {})
+                groups.update({f"set:{n}": s for n, s in retain_sets.items()})
                 rs = restore_item(model, tok, it, final, rec.writes, prov, hidden,
                                   dual, cands_by_len[L], num_steps, args.restore,
                                   own, store, chain_seed(args.seed, it["id"]),
                                   fiw=((rp or {}).get("nll") or {}).get("fiw"),
-                                  groups=(group_slots(W_write, n_seg, n_glob, fpos["seg"])
-                                          if args.restore_groups else None))
+                                  groups=groups or None, retain=retain_sets or None)
             anat = None
             if args.anatomy:
                 anat = {"e": within_write(e_w[src])}
@@ -771,6 +817,7 @@ def main(argv=None) -> int:
                 "entity": it["entity"], "y": y, "src": src,
                 "distance": it["distance"], "n_prime_chunks": it["n_prime_chunks"],
                 "facts": it["facts"], "fact_chunks": it["fact_chunks"],
+                "src_facts": sum(src in span for span in it["fact_chunks"]),
                 "rows": int(final.shape[1]), "survival": surv,
                 "own": margins(own, cands_by_len[L], it["gold"]),
                 "nocarry": margins(none, cands_by_len[L], it["gold"]),
@@ -913,6 +960,8 @@ def main(argv=None) -> int:
         res["restore"] = summarize_restore(items, dist_band, args.boot, args.seed,
                                            W_write)
         res["restore"]["vetoes"] = restore_vetoes
+    if args.retain:
+        res["retain"] = summarize_retain(items, dist_band, args.boot, args.seed, W_write)
     if args.anatomy:
         res["anatomy"] = summarize_anatomy(items, dist_band, slot_correct, n_seg, n_glob,
                                            W_write, args.boot, args.seed)
@@ -948,6 +997,8 @@ def main(argv=None) -> int:
         print_summary(res["read_probe"])
     if args.restore:
         print_restore(res["restore"])
+    if args.retain:
+        print_retain(res["retain"])
     if args.anatomy:
         print_anatomy(res["anatomy"])
     print(f"-> {out_dir}  ({time.time() - t0:.0f}s)")

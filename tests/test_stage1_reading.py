@@ -87,3 +87,43 @@ def test_q5_coverage_is_own_quarter_minus_opposite_quarter():
     assert abs(r["coverage_twin"][0]) < 0.05 and 0.7 < r["own_share"] < 0.9
     flat = _with_groups(_items(0.1, seed=2), 0.2, 0.2, seed=2)
     assert s1.q5(flat, twin)["coverage_verdict"] == "NOT LOCAL"
+
+
+# -- Q6 (2026-12-13): content-row retention on the twin -----------------------
+
+def _with_retain(items: dict, far: float, near: float = 0.5, d1: float = 0.5,
+                 set_single: float = 0.45, set_busy: float = 0.45, seed: int = 0) -> dict:
+    """SET "3,4,5": the retained carry recovers `far` at d 5-8, `d1` at d = 1,
+    `near` elsewhere; the SET alone recovers set_single / set_busy of the gap
+    on chunks with 1 / 2 facts (full restore recovers 0.5)."""
+    rng = random.Random(seed)
+    for k, it in enumerate(items.values()):
+        n = rng.gauss(0, 0.05)
+        d = it["distance"]
+        rec = far if 5 <= d <= 8 else d1 if d == 1 else near
+        it["src_facts"] = 1 + k % 2
+        it["restore"]["retain"] = {"3,4,5": {"nll": 2 - rec + n, "conflict": k % 3 == 0,
+                                             "conflict_natural": False}}
+        s = set_single if it["src_facts"] == 1 else set_busy
+        it["restore"]["groups"] = {"set:3,4,5": {"nll": 2 - s + n}}
+    return items
+
+
+def test_q6_pass_needs_the_far_gain_and_the_target():
+    r = s1.q6(_with_retain(_items(0.1), far=0.4))["3,4,5"]
+    assert r["guard"] and r["far_verdict"] == "HELPS" and r["verdict"] == "PASS"
+    r = s1.q6(_with_retain(_items(0.1, seed=1), far=0.2, seed=1))["3,4,5"]
+    assert r["verdict"] == "HELPS, UNDER TARGET"
+    r = s1.q6(_with_retain(_items(0.1, seed=2), far=0.1, seed=2))["3,4,5"]
+    assert r["verdict"] == "NO CHANGE" and r["stale_5_8"][3] > 0
+    r = s1.q6(_with_retain(_items(0.1, seed=3), far=0.4, d1=0.1, seed=3))["3,4,5"]
+    assert not r["guard"] and r["verdict"] == "BROKEN"
+
+
+def test_q6_crowding_is_the_sets_share_on_busy_minus_single_fact_chunks():
+    r = s1.q6(_with_retain(_items(0.1), far=0.4, set_busy=0.2))["3,4,5"]
+    assert r["crowding_verdict"] == "CROWDED" and r["crowding"][0] < -0.3
+    r = s1.q6(_with_retain(_items(0.1, seed=1), far=0.4, seed=1))["3,4,5"]
+    assert r["crowding_verdict"] == "NOT CROWDED"
+    small = dict(list(_with_retain(_items(0.1, seed=2), far=0.4, seed=2).items())[:40])
+    assert s1.q6(small)["3,4,5"]["crowding_verdict"] == "n/a"   # < 30 per bucket

@@ -59,6 +59,17 @@ the ranked answer, the benchmark's own scoring path and seed):
               items with NO surviving fact row, which is the point at d 5+.
                 far     R_W(5-8) / R_W(1): same condition, only distance moves
                 quorum  R_4(1) / R_W(1): how many of a chunk's rows the read needs
+  RETAIN      (--retain SET..., 2026-12-13: oracle CONTENT-ROW retention) the
+              twin's read runs on slots 3-5 (R 0.37 of all 16 rows' 0.43), so
+              a far fact is lost when those rows are evicted.  The question
+              reads the E carry a buffer would hold if it kept the newest
+              RETAIN_WHOLE chunk whole and gave up every OTHER row of older
+              chunks before any row in SET (retain_carry).  Row count fixed;
+              Z untouched (its read depth is tied to the row index, and the
+              fact read is E's).  Each SET is also restored alone into the
+              fact chunk (a restore group "set:SET"), and each item records
+              how many parsed facts its fact chunk holds (src_facts): do the
+              few content slots CROWD when a chunk carries more facts?
   R           read recovery, read_fix_plan_20261116.md's yardstick:
                 R(X) = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]
               as a ratio of item MEANS (per-item ratios explode when the
@@ -98,6 +109,9 @@ RESTORE_KEEP = 0.8       # far >= this: RETENTION -- rows back = read back
 RESTORE_AGE = 0.5        # far < this: AGE -- restored rows still read poorly
 QUORUM_K = 4             # the few-rows condition the quorum ratio uses
 QUORUM_FRAC = 0.5        # quorum < this: the read needs most of a chunk's rows
+# Content-row retention (--retain): chunks kept whole at the newest end.  One:
+# slots 3-5 alone already give 0.42 of all-16's 0.49 at d = 1.
+RETAIN_WHOLE = 1
 
 ORACLE_ROWS = {"fact_neutral": {"fact"},
                "fact_distract": {"fact", "distract"},
@@ -196,6 +210,45 @@ def restore_carry(final: torch.Tensor, channels: list, src: int, keep_slots: lis
         info.append({"restored": len(missing), "neutral_fill": len(spare),
                      "evicted_chunks": [chunk[r] for r in old[:n_old]]})
     return out, info
+
+
+def retain_carry(final: torch.Tensor, sl: slice, row_chunk: list, row_slot: list,
+                 writes: list, keep_slots: list, whole: int = RETAIN_WHOLE):
+    """Oracle content-row retention on ONE channel.  final [R, D*] (one item);
+    row_chunk / row_slot from provenance; writes[c] = chunk c's RAW [W, d] write.
+
+    The carry a buffer would hold that keeps the newest `whole` chunks whole
+    and, of older chunks, gives up every row outside `keep_slots` before any
+    row inside, oldest first.  Rank: the whole chunks' rows, then keep-set rows
+    newest chunk first, then the other rows newest first; the target is the top
+    n of that rank, n = the carry's written rows (row count fixed, as in
+    restore_carry).  Target rows already there stay put; missing ones overwrite
+    the non-target rows, lowest row first.  Unwritten (zero) rows stay zero.
+    Put-back rows are RAW: the caller passes the carry through the store.
+    Returns (carry, {"changed": rows overwritten, "row_chunks": source chunk of
+    each written row afterwards})."""
+    W = int(writes[0].shape[0])
+    keep = list(dict.fromkeys(int(s) for s in keep_slots))
+    if not keep or not all(0 <= s < W for s in keep):
+        raise ValueError(f"keep_slots {keep_slots} are not slots of a {W}-row write")
+    newest = range(len(writes) - 1, -1, -1)
+    old = newest[whole:]
+    rank = [(c, s) for c in newest[:whole] for s in range(W)]
+    rank += [(c, s) for c in old for s in keep]
+    rank += [(c, s) for c in old for s in range(W) if s not in keep]
+    written = [r for r in range(final.shape[0]) if bool(final[r, sl].abs().sum() > 0)]
+    target = rank[:len(written)]
+    have = {(row_chunk[r], row_slot[r]) for r in written}
+    tset = set(target)
+    free = [r for r in written if (row_chunk[r], row_slot[r]) not in tset]
+    missing = [p for p in target if p not in have]
+    if len(free) != len(missing):
+        raise ValueError("provenance maps two carry rows to one written row")
+    out, src = final.clone(), {r: row_chunk[r] for r in written}
+    for r, (c, s) in zip(free, missing):
+        out[r, sl] = writes[c][s].to(out.dtype)
+        src[r] = c
+    return out, {"changed": len(free), "row_chunks": [src[r] for r in written]}
 
 
 # ---------------------------------------------------------------------------
@@ -655,6 +708,82 @@ def print_restore(rs: dict) -> None:
     print(f"  skips: {rs['skips']}")
     print(f"  READING (pre-registered 2026-12-05, {rs['thresholds']}):")
     print(f"    {rs['reading']}")
+
+
+def facts_bucket(n: int) -> str:
+    """Crowding bucket of a fact chunk's parsed-fact count (it holds >= 1)."""
+    return "3+" if n >= 3 else str(max(n, 1))
+
+
+def summarize_retain(items, band_of, n_boot: int, seed: int, W: int) -> dict:
+    """R per distance band for the own carry, the whole fact chunk restored
+    (full, K = W), each SET restored alone into the fact chunk, and each SET's
+    retention carry; E fact rows held, natural vs retained; how often the
+    carry holds an earlier move of the same person (stale facts the read must
+    out-vote); and per SET, R(set) and R(full) by the fact chunk's fact count
+    (crowding).  The pre-registered verdicts are tools/stage1_reading.py Q6."""
+    base = [it for it in items if it.get("swap") and (it.get("restore") or {}).get("retain")
+            and it["restore"].get("fiw") is not None]
+    names = list(base[0]["restore"]["retain"]) if base else []
+
+    def val(it, cond):
+        r = it["restore"]
+        if cond == "own":
+            return it["own_nll"]
+        if cond == "full":
+            return (r["k"].get(str(W)) or {}).get("nll")
+        kind, n = cond.split(" ", 1)
+        got = (r.get("groups") or {}).get(f"set:{n}") if kind == "set" else r["retain"].get(n)
+        return (got or {}).get("nll")
+
+    def R(sel, cond):
+        sel = [it for it in sel if val(it, cond) is not None]
+        return read_recovery([it["swap"]["both"]["nll_gold"] for it in sel],
+                             [val(it, cond) for it in sel],
+                             [it["restore"]["fiw"] for it in sel], n_boot, seed)
+
+    def in_band(b):
+        return [it for it in base if b == "all" or band_of(it["distance"]) == b]
+    conds = ["own", "full"] + [f"{k} {n}" for n in names for k in ("set", "retain")]
+    tab = {c: {b: R(in_band(b), c) for b in ("all",) + BANDS} for c in conds}
+    rows = {"natural": {b: _mean([it["survival"]["e"]["n_fact_rows"] for it in in_band(b)])
+                        for b in BANDS}}
+    stale = {"natural": _mean([float(it["restore"]["retain"][names[0]]["conflict_natural"])
+                               for it in base]) if names else None}
+    crowd = {}
+    for n in names:
+        rows[n] = {b: _mean([it["restore"]["retain"][n]["fact_rows"] for it in in_band(b)])
+                   for b in BANDS}
+        stale[n] = _mean([float(it["restore"]["retain"][n]["conflict"]) for it in base])
+        crowd[n] = {}
+        for q in ("1", "2", "3+"):
+            sel = [it for it in base if facts_bucket(it.get("src_facts", 1)) == q]
+            crowd[n][q] = {"n": len(sel), "set": R(sel, f"set {n}")["R"],
+                           "full": R(sel, "full")["R"]}
+    return {"n_items": len(base), "W": W, "whole": RETAIN_WHOLE, "sets": names,
+            "R": tab, "fact_rows": rows, "stale_share": stale, "crowding": crowd}
+
+
+def print_retain(rs: dict) -> None:
+    def cell(r):
+        if r.get("R") is None:
+            return f"{'n/a':>6} (n={r['n']})"
+        return f"{r['R']:+.2f} (n={r['n']})"
+    f = lambda v: "n/a" if v is None else f"{v:+.2f}"  # noqa: E731
+    print(f"\n== content-row retention: {rs['n_items']} items, newest {rs['whole']} "
+          f"chunk(s) whole, older chunks keep SET first (E only) ==")
+    print("  set S = only S of the fact chunk's rows back; retain S = the whole carry "
+          "under the S-first policy")
+    for c, row in rs["R"].items():
+        print(f"  {c:16s} " + "   ".join(f"{b}: {cell(row[b])}" for b in ("all",) + BANDS))
+    for n, row in rs["fact_rows"].items():
+        print(f"  E fact rows held, {n:10s} " + "  ".join(
+            f"{b}: {'n/a' if v is None else f'{v:.1f}'}" for b, v in row.items()))
+    print(f"  carry holds an earlier move of the same person: {rs['stale_share']}")
+    print("  crowding, R by the fact chunk's fact count (set / full):")
+    for n, by in rs["crowding"].items():
+        print(f"    {n:10s} " + "   ".join(
+            f"{q} facts: {f(c['set'])} / {f(c['full'])} (n={c['n']})" for q, c in by.items()))
 
 
 # ---------------------------------------------------------------------------

@@ -379,6 +379,27 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
         echo "=== pm_read $LIMB (ANATOMY) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/anatomy ==="
         exit $RC_ALL
     fi
+    # RETAIN=1 (2026-12-13): content-row retention, eval-only, zero updates.
+    # Per slot SET (RETAIN_SETS, default the twin's content slots "3,4,5 3,5
+    # 0-7 3 5"; another checkpoint's slots come from its own e_slot probe):
+    # the question reads the E carry of a buffer that keeps the newest chunk
+    # whole and evicts older chunks' rows outside SET first, and the fact chunk
+    # with only SET's rows back.  Verdicts PRE-REGISTERED in
+    # tools/stage1_reading.py Q6 (guard, far 5-8 HELPS + R >= 0.30, crowding).
+    #   sbatch --array=11 -t 8:00:00 --export=ALL,RETAIN=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    # -> $RES/retain.  ~4 h: the fact probe + fiw + one full restore + two
+    # scorings per SET.
+    if [ "${RETAIN:-}" = "1" ]; then
+        [ -n "$IS_BABI" ] || { echo "RETAIN=1 is for the memory limbs (--array=11,13-16)"; exit 1; }
+        step "content-row retention: older chunks keep slot sets, qa1 2k-16k (8 x 512, T $T)"
+        python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+            --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
+            --T "$T" --restore 16 --retain ${RETAIN_SETS:-3,4,5 3,5 0-7 3 5} \
+            --out_dir "$RES/retain" || RC_ALL=$?
+        echo "=== pm_read $LIMB (RETAIN) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/retain ==="
+        exit $RC_ALL
+    fi
     # HORIZON=1 (2026-12-09, long-term plan stage 1, problem 5): how far back
     # E and Z each still matter, never measured on v2 (the Oct v1 battery: Z
     # d 1-2, E d 3-5).  I(d), d 1-7 on PG-19: another document's write swapped

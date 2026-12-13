@@ -459,3 +459,103 @@ def test_readout_restore_branch_runs_before_the_gate_battery():
     assert i < r.index('step "val NLL pg19"')
     blk = r[i:r.index("fi", r.index("exit $RC_ALL", i))]
     assert "--restore 2 4 8 16" in blk and '"$RES/restore"' in blk and "--read_probe" not in blk
+
+
+# -- content-row retention (--retain, 2026-12-13) -----------------------------
+
+def _retain_case():
+    """5 chunks of a 4-row write, H = 3 E columns + 3 Z columns.  The natural
+    carry holds chunks 3 and 4 whole, interleaved, with r4 unwritten."""
+    H, W = 3, 4
+    g = torch.Generator().manual_seed(0)
+    writes = [torch.randn(W, H, generator=g) for _ in range(5)]
+    pairs = [(3, 0), (4, 0), (3, 1), (4, 1), None, (3, 2), (4, 2), (3, 3), (4, 3)]
+    final = torch.randn(len(pairs), 2 * H, generator=g)
+    chunk, slot = [], []
+    for r, p in enumerate(pairs):
+        c, s = p or (0, 0)                    # provenance pins a zero row anywhere
+        final[r, :H] = writes[c][s] if p else 0.0
+        chunk.append(c)
+        slot.append(s)
+    return final, writes, chunk, slot, slice(0, H)
+
+
+def test_retain_keeps_the_newest_chunk_and_older_keep_slots_first():
+    final, writes, chunk, slot, sl = _retain_case()
+    out, info = rp.retain_carry(final, sl, chunk, slot, writes, [1], whole=1)
+    # target: chunk 4 whole + slot 1 of chunks 3, 2, 1, 0; chunk 3's slots 0/2/3 go
+    assert torch.equal(out[0, :3], writes[2][1]) and torch.equal(out[5, :3], writes[1][1])
+    assert torch.equal(out[7, :3], writes[0][1])
+    for r in (1, 2, 3, 6, 8):                                 # kept rows stay put
+        assert torch.equal(out[r], final[r])
+    assert torch.equal(out[4], final[4]) and not out[4, :3].any()   # unwritten stays zero
+    assert torch.equal(out[:, 3:], final[:, 3:])              # Z untouched
+    assert info == {"changed": 3, "row_chunks": [2, 4, 3, 4, 1, 4, 0, 4]}
+
+
+def test_retain_is_the_identity_when_the_carry_already_holds_the_target():
+    final, writes, chunk, slot, sl = _retain_case()
+    out, info = rp.retain_carry(final, sl, chunk, slot, writes, [0, 1, 2, 3])
+    assert info["changed"] == 0 and torch.equal(out, final)   # keep all = FIFO
+    with pytest.raises(ValueError):
+        rp.retain_carry(final, sl, chunk, slot, writes, [4])
+    with pytest.raises(ValueError):
+        rp.retain_carry(final, sl, chunk, slot, writes, [])
+    dup = list(slot)
+    dup[0] = 1                                                 # two rows claim (3, 1)
+    with pytest.raises(ValueError):
+        rp.retain_carry(final, sl, chunk, dup, writes, [1])
+
+
+def test_fact_probe_retain_end_to_end_on_the_stub(tmp_path, monkeypatch, capsys):
+    import diag_fact_probe as F
+    from test_babilong_dissect import FakeTok
+    from test_fact_probe import _StubModel, _stories
+    model, tok = _StubModel(), FakeTok()
+    data = {"1k": _stories(30, 1), "2k": _stories(30, 2)}
+
+    def fake_load(ckpt, name, slots, dtype, device, **k):
+        print(f"[load] overlaid {ckpt}: 0 missing / 0 unexpected keys")
+        return model.to(device), object()
+    monkeypatch.setattr(F, "load_checkpoint", fake_load)
+    monkeypatch.setattr(F, "load_bucket", lambda task, L, p, r: list(data[L]))
+    monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained",
+                        lambda *a, **k: tok)
+    W, KS = _StubModel.WV, _StubModel.KS
+    base = ["--model_name", "stub", "--checkpoint", "stub/chkpt.pt", "--lengths", "1k",
+            "2k", "--max_items", "15", "--folds", "3", "--boot", "50"]
+    with pytest.raises(SystemExit):                            # no fiw without --restore
+        F.main(base + ["--retain", "0,1", "--out_dir", str(tmp_path / "x")])
+    with pytest.raises(SystemExit):
+        F.main(base + ["--restore", str(W), "--retain", f"0-{W}", "--out_dir", str(tmp_path / "y")])
+    out = tmp_path / "fp"
+    assert F.main(base + ["--restore", str(W), "--retain", "0,1", "2",
+                          "--out_dir", str(out)]) == 0
+    rs = json.loads((out / "results.json").read_text())["retain"]
+    assert rs["sets"] == ["0,1", "2"] and rs["n_items"] > 0
+    assert {"own", "full", "set 0,1", "retain 0,1", "set 2", "retain 2"} == set(rs["R"])
+    items = [json.loads(l) for l in (out / "items.jsonl").read_text().splitlines()]
+    assert all(it["src_facts"] >= 1 for it in items)
+    reach = {"0,1": (KS - W) // 2, "2": KS - W}                # older chunks a SET reaches
+    rescued = 0
+    for it in items:
+        for n, k in (("0,1", 2), ("2", 1)):
+            r = it["restore"]["retain"][n]
+            if it["distance"] == 1:
+                assert r["fact_rows"] == W                     # newest chunk kept whole
+            elif it["distance"] <= 1 + reach[n]:
+                assert r["fact_rows"] >= k                     # its SET rows survive
+        assert "set:0,1" in it["restore"]["groups"]
+        if it["survival"]["e"]["n_fact_rows"] == 0 and it["restore"]["retain"]["0,1"]["fact_rows"]:
+            rescued += 1
+            assert it["restore"]["retain"]["0,1"]["nll"] != it["own_nll"]
+    assert rescued                                             # FIFO lost it, retention kept it
+    assert "content-row retention" in capsys.readouterr().out
+
+
+def test_readout_retain_branch_runs_before_the_gate_battery():
+    r = open(os.path.join(REPO, "pace/pm_limb_readout.sbatch"), encoding="utf-8").read()
+    i = r.index('if [ "${RETAIN:-}" = "1" ]')
+    assert i < r.index('step "val NLL pg19"')
+    blk = r[i:r.index("fi", r.index("exit $RC_ALL", i))]
+    assert "--restore 16 --retain" in blk and '"$RES/retain"' in blk
