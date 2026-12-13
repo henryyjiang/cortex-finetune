@@ -1,0 +1,186 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-11-2026 16:06:27
+Job ID:    17006551
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+    v2capwarm: gated_v2 and E cap 82.0 confirmed against its diag
+=== pm_read | babi | cortex-pm/pm-babi-fb/checkpoint_48558 -> eval_results/pm/limbs/pm-babi-fb ===
+    commit: e832ec5
+
+--- [babi] row anatomy: the fact chunk's rows by quarter, qa1 2k-16k (8 x 512, T 8)  (16:06:31)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:02<00:02,  2.33s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.03s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.23s/it]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-fb/checkpoint_48558/chkpt.pt: 0 missing / 0 unexpected keys
+[arm] PrefixGatedBufferV2 n_vec=16 n_slots=64 dual=True hidden=2048
+[restore veto] re-put kept fact row vs stored carry: {'e': 2.25345573312552e-07, 'z': 2.25345573312552e-07}
+[2k] 200 items  (1203s)
+[4k] 200 items  (2799s)
+[8k] 200 items  (4688s)
+[16k] 200 items  (7048s)
+
+== fact probe: 800 qa1 items, chance 0.167 ==
+  text_bag           acc 0.426  (n=800, majority 0.179, l2=0.001)
+  e_write            acc 0.285  (n=800, majority 0.179, l2=0.1)
+  shuffled_e_write   acc 0.184  (n=800, majority 0.179, l2=0.0001)
+  e_slot             acc 0.448  (n=800, majority 0.179, l2=0.0001)
+  shuffled_e_slot    acc 0.201  (n=800, majority 0.179, l2=0.1)
+  final_e            acc 0.169  (n=800, majority 0.179, l2=0.0001)
+  e_prev             acc 0.183  (n=766, majority 0.184, l2=0.1)
+  final_e_fact       acc 0.250  (n=677, majority 0.182, l2=0.001)
+  z_write            acc 0.240  (n=800, majority 0.179, l2=0.0001)
+  z_slot             acc 0.417  (n=800, majority 0.179, l2=0.0001)
+  shuffled_z_slot    acc 0.209  (n=800, majority 0.179, l2=0.001)
+  final_z            acc 0.166  (n=800, majority 0.179, l2=0.1)
+  z_prev             acc 0.167  (n=766, majority 0.184, l2=0.1)
+  final_z_fact       acc 0.220  (n=665, majority 0.185, l2=0.001)
+  survival e: provenance valid=True (min cos 1.0000)
+     dist    1: 15.7/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 12.3/16 fact rows left, any 1.00  (n=328)
+     dist  5-8: 2.7/16 fact rows left, any 0.82  (n=177)
+     dist   9+: 0.6/16 fact rows left, any 0.35  (n=139)
+  survival z: provenance valid=True (min cos 1.0000)
+     dist    1: 15.7/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 11.5/16 fact rows left, any 1.00  (n=328)
+     dist  5-8: 3.1/16 fact rows left, any 0.81  (n=177)
+     dist   9+: 0.7/16 fact rows left, any 0.27  (n=139)
+  own - nocarry gold margin -0.168 [-0.234, -0.104] (negative = the carry helps)
+  swap e    shift +0.721 [+0.646, +0.798]  picks donor 0.294 (own carry 0.122)
+  swap z    shift +0.023 [+0.009, +0.038]  picks donor 0.133 (own carry 0.122)
+  swap both shift +0.726 [+0.647, +0.804]  picks donor 0.292 (own carry 0.122)
+  skipped: {'fact_in_window': 182, 'fact_straddles_chunk': 12}
+
+== oracle retention: 800 items with a donor and the fact in the window (no-fact-row items included), W=16 ==
+  R = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]; K = fact rows per channel the question reads
+  own    all: +0.26 [+0.23,+0.29] top1 0.32 (n=800)   1: +0.48 [+0.41,+0.55] top1 0.56 (n=156)   2-4: +0.30 [+0.25,+0.35] top1 0.30 (n=328)   5-8: +0.15 [+0.09,+0.21] top1 0.24 (n=177)   9+: +0.08 [+0.02,+0.14] top1 0.19 (n=139)
+  K=4    all: +0.15 [+0.12,+0.18] top1 0.24 (n=796)   1: +0.18 [+0.09,+0.26] top1 0.30 (n=153)   2-4: +0.13 [+0.08,+0.18] top1 0.19 (n=327)   5-8: +0.17 [+0.11,+0.22] top1 0.28 (n=177)   9+: +0.15 [+0.09,+0.21] top1 0.27 (n=139)
+  K=16   all: +0.43 [+0.40,+0.46] top1 0.47 (n=800)   1: +0.48 [+0.41,+0.55] top1 0.56 (n=156)   2-4: +0.38 [+0.33,+0.42] top1 0.36 (n=328)   5-8: +0.44 [+0.38,+0.50] top1 0.51 (n=177)   9+: +0.47 [+0.41,+0.52] top1 0.56 (n=139)
+  far    R_W(5-8) / R_W(1) = 0.91 [0.75, 1.11]
+  quorum R_4(1) / R_W(1) = 0.37 [0.19, 0.55]
+  restores that evicted an earlier move of the same person: {'4': 0.04396984924623116, '16': 0.245}
+  skips: {'restore_4:unbuildable': 4, 'group_own:unbuildable': 4, 'group_other:unbuildable': 4, 'group_global:unbuildable': 4, 'group_own_global:unbuildable': 4}
+  READING (pre-registered 2026-12-05, {'RESTORE_KEEP': 0.8, 'RESTORE_AGE': 0.5, 'QUORUM_K': 4, 'QUORUM_FRAC': 0.5}):
+    RETENTION: far 0.91 >= 0.8 -- with its rows back a 5-8 fact is read about as well as a d=1 fact; the far failure is survival -> a horizon limb; QUORUM: R_4(1) is 0.37 of R_W(1) -- the read needs most of a chunk's rows -> per-row dropout
+
+== row anatomy: 800 items, W=16, 4 segments (+4 global in the local map); fact segment counts [181, 189, 223, 207] ==
+  within one write, E: centred cos -0.025, rank 7.81 of 15, top direction 0.36 of the variance
+  within one write, Z: centred cos -0.041, rank 8.26 of 15, top direction 0.38 of the variance
+  E slot probe accuracy by the fact's segment (rows = slots):
+    slot  0: 0.15  0.20  0.14  0.19
+    slot  1: 0.23  0.20  0.18  0.12
+    slot  2: 0.23  0.23  0.21  0.17
+    slot  3: 0.34  0.43  0.36  0.31
+    slot  4: 0.16  0.17  0.15  0.19
+    slot  5: 0.35  0.31  0.48  0.61
+    slot  6: 0.17  0.13  0.15  0.22
+    slot  7: 0.16  0.20  0.15  0.19
+    slot  8: 0.19  0.20  0.21  0.14
+    slot  9: 0.21  0.26  0.27  0.20
+    slot 10: 0.14  0.17  0.16  0.22
+    slot 11: 0.19  0.26  0.19  0.17
+    slot 12: 0.18  0.18  0.15  0.18
+    slot 13: 0.16  0.19  0.14  0.26
+    slot 14: 0.20  0.17  0.15  0.19
+    slot 15: 0.15  0.19  0.19  0.17
+    local map: own-segment minus other-segment accuracy -0.004
+  Z slot probe accuracy by the fact's segment (rows = slots):
+    slot  0: 0.18  0.15  0.19  0.17
+    slot  1: 0.17  0.24  0.19  0.14
+    slot  2: 0.14  0.19  0.23  0.14
+    slot  3: 0.26  0.39  0.33  0.26
+    slot  4: 0.18  0.11  0.17  0.15
+    slot  5: 0.31  0.33  0.44  0.56
+    slot  6: 0.16  0.19  0.16  0.17
+    slot  7: 0.22  0.23  0.24  0.24
+    slot  8: 0.23  0.19  0.20  0.21
+    slot  9: 0.09  0.17  0.17  0.16
+    slot 10: 0.22  0.19  0.14  0.18
+    slot 11: 0.17  0.19  0.14  0.21
+    slot 12: 0.14  0.20  0.17  0.21
+    slot 13: 0.16  0.18  0.19  0.17
+    slot 14: 0.15  0.20  0.20  0.17
+    slot 15: 0.16  0.14  0.16  0.18
+    local map: own-segment minus other-segment accuracy -0.005
+  write attention (800 items), columns ['carry', 'seg0', 'seg1', 'seg2', 'seg3', 'slots', 'fact']:
+    slot  0: 0.09  0.28  0.04  0.06  0.44  0.09  0.01   top segment 0.54
+    slot  1: 0.09  0.27  0.05  0.08  0.38  0.11  0.01   top segment 0.48
+    slot  2: 0.14  0.48  0.09  0.09  0.12  0.08  0.02   top segment 0.61
+    slot  3: 0.11  0.30  0.11  0.14  0.20  0.14  0.04   top segment 0.41
+    slot  4: 0.08  0.25  0.05  0.08  0.37  0.16  0.01   top segment 0.49
+    slot  5: 0.09  0.30  0.06  0.10  0.26  0.18  0.07   top segment 0.41
+    slot  6: 0.09  0.29  0.07  0.10  0.25  0.19  0.01   top segment 0.41
+    slot  7: 0.09  0.29  0.08  0.12  0.23  0.19  0.01   top segment 0.40
+    slot  8: 0.09  0.29  0.08  0.12  0.23  0.20  0.01   top segment 0.41
+    slot  9: 0.09  0.29  0.08  0.12  0.23  0.19  0.01   top segment 0.40
+    slot 10: 0.10  0.34  0.09  0.10  0.19  0.19  0.01   top segment 0.47
+    slot 11: 0.17  0.49  0.06  0.06  0.09  0.13  0.01   top segment 0.70
+    slot 12: 0.14  0.49  0.05  0.05  0.09  0.18  0.01   top segment 0.72
+    slot 13: 0.16  0.47  0.04  0.04  0.07  0.23  0.01   top segment 0.76
+    slot 14: 0.08  0.26  0.03  0.04  0.31  0.26  0.01   top segment 0.48
+    slot 15: 0.12  0.41  0.10  0.10  0.11  0.17  0.01   top segment 0.57
+    per item, a slot's top segment holds 0.54 of its token attention (uniform 0.25); fact lift +1.326 (1 = no preference)
+  coverage: R with only one group of the fact chunk's rows back
+    global     all: +0.05 (n=796)   1: +0.06 (n=153)   2-4: +0.04 (n=327)   5-8: +0.06 (n=177)   9+: +0.08 (n=139)
+    other      all: +0.17 (n=796)   1: +0.23 (n=153)   2-4: +0.15 (n=327)   5-8: +0.17 (n=177)   9+: +0.18 (n=139)
+    own        all: +0.12 (n=796)   1: +0.14 (n=153)   2-4: +0.11 (n=327)   5-8: +0.12 (n=177)   9+: +0.15 (n=139)
+    own_global all: +0.12 (n=796)   1: +0.15 (n=153)   2-4: +0.11 (n=327)   5-8: +0.10 (n=177)   9+: +0.15 (n=139)
+    all rows   all: +0.43 (n=796)
+    own - other -0.050 [-0.077, -0.024] n=796
+-> eval_results/pm/limbs/pm-babi-fb/anatomy  (9881s)
+=== pm_read babi (ANATOMY) finished rc=0 (18:51:31) -> eval_results/pm/limbs/pm-babi-fb/anatomy ===
+---------------------------------------
+Begin Slurm Epilog: Dec-11-2026 18:51:36
+Job ID:        17006551
+Array Job ID:  17006551_11
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=22:02:24,vmem=0,walltime=02:45:18,mem=26262064K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-03-020-11-0
+---------------------------------------
