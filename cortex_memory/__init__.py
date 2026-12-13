@@ -24,13 +24,10 @@ before touching these; deleting them orphans the historical results table:
   GatedAccumBuffer — gated-accumulation LM2 variant (extraction write + LM2
                      gated merge on K fixed slots; append-vs-overwrite arm)
 
-  LTIInjection  — Parcae LTI injection (Path-1 / from-scratch only; unused by
-                  default; the from-scratch line it served is closed)
   Muon          — Newton-Schulz optimizer (opt-in; host AdamW is default)
-  sampling      — Parcae Algorithm-4 recurrence sampling + curriculum
   eos           — EOS-aware cross-state document handling helpers
   chunking      — cross-chunk chain helpers (randomized segmenting, stop-grad
-                  horizon, eval-side slice ablation)
+                  horizon)
 
 The original porting plan is archived at `archive/planning/cortex_migration_plan.md`
 in the project root; README.md is the current source of record.
@@ -39,15 +36,8 @@ from __future__ import annotations
 
 from .buffers import PrefixAccumBuffer, PrefixGatedBuffer, PrefixGatedBufferV2
 from .legacy import LSTMBuffer, DirectCCoT, AccumCCoT, GatedAccumBuffer
-from .chunking import random_chunk_sizes, detach_old_vecs, ablate_vec_slice
-from .lti import LTIInjection, _init_dt_bias
+from .chunking import random_chunk_sizes, detach_old_vecs
 from .muon import Muon, _zeropower_via_newtonschulz5
-from .sampling import (
-    sample_num_steps,
-    sample_batch_steps,
-    get_current_mean_recurrence,
-    enforce_mu_bwd,
-)
 from .eos import compute_eos_masks, apply_write_reset, apply_valid_write
 
 __all__ = [
@@ -60,15 +50,8 @@ __all__ = [
     "GatedAccumBuffer",
     "random_chunk_sizes",
     "detach_old_vecs",
-    "ablate_vec_slice",
-    "LTIInjection",
-    "_init_dt_bias",
     "Muon",
     "_zeropower_via_newtonschulz5",
-    "sample_num_steps",
-    "sample_batch_steps",
-    "get_current_mean_recurrence",
-    "enforce_mu_bwd",
     "compute_eos_masks",
     "apply_write_reset",
     "apply_valid_write",

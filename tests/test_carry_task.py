@@ -260,10 +260,6 @@ class TestTheLaunchers:
         assert 'TRAIN_SEED" = "$VAL_SEED"' in s
         assert "--with_answer_dep" in s
 
-    def test_the_default_mix_is_j1s_default_arm_data(self):
-        # prepare_carry_task names the mix carry<PCT>; RATIO 0.2 -> carry20.
-        assert "j1_pg19fw50_carry${PCT}_len4096" in self._src("prepare_carry_task.sbatch")
-        assert "data/j1_pg19fw50_carry20_len4096" in self._src("j1_joint.sbatch")
 
     def test_the_2x2_launcher_passes_the_score(self):
         assert '--score "${SCORE:-all}"' in self._src("eval_carry_2x2.sbatch")

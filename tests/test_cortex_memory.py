@@ -23,13 +23,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from cortex_memory import (
     LSTMBuffer,
     DirectCCoT,
-    LTIInjection,
     Muon,
     _zeropower_via_newtonschulz5,
-    sample_num_steps,
-    sample_batch_steps,
-    get_current_mean_recurrence,
-    enforce_mu_bwd,
     compute_eos_masks,
     apply_write_reset,
     apply_valid_write,
@@ -257,39 +252,6 @@ class TestEOSHelpers:
 # 4. Samplers
 # ---------------------------------------------------------------------------
 
-class TestSamplers:
-
-    def test_num_steps_valid(self):
-        for step in range(50):
-            n, k = sample_num_steps(step, mean_recurrence=8, mean_backprop_depth=4)
-            assert n >= 0 and k >= 1
-            assert k <= 4                       # k = min(T, mu_bwd)
-
-    def test_num_steps_deterministic_per_step(self):
-        a = sample_num_steps(123, 8, 4)
-        b = sample_num_steps(123, 8, 4)
-        assert a == b
-
-    def test_batch_steps_length_and_independence(self):
-        steps = sample_batch_steps(7, batch_size=8, mean_recurrence=16, mean_backprop_depth=8)
-        assert len(steps) == 8
-        assert len(set(steps)) > 1, "per-sequence T should vary within the batch"
-
-    def test_curriculum_ramps(self):
-        assert get_current_mean_recurrence(0, 8, 100) == 1
-        mid = get_current_mean_recurrence(50, 8, 100)
-        assert 1 < mid < 8
-        assert get_current_mean_recurrence(100, 8, 100) == 8
-        assert get_current_mean_recurrence(999, 8, 100) == 8
-
-    def test_curriculum_disabled(self):
-        assert get_current_mean_recurrence(0, 8, 0) == 8
-
-    def test_enforce_mu_bwd(self):
-        assert enforce_mu_bwd(8) == 4
-        assert enforce_mu_bwd(7) == 4          # ceil(7/2)
-        assert enforce_mu_bwd(16) == 8
-
 
 # ---------------------------------------------------------------------------
 # 5. Muon
@@ -333,24 +295,3 @@ class TestMuon:
 # 6. LTIInjection (Path-1 / from-scratch only — sanity that it is portable)
 # ---------------------------------------------------------------------------
 
-class TestLTI:
-
-    def test_spectral_norm_below_one(self):
-        lti = LTIInjection(H)
-        assert lti.spectral_norm() < 1.0
-
-    def test_decay_init_target(self):
-        lti = LTIInjection(H)
-        # init decay ≈ sqrt(1/5) ≈ 0.447
-        assert lti.contraction_factor() == pytest.approx(0.447, abs=0.02)
-
-    def test_forward_shape(self):
-        lti = LTIInjection(H)
-        out = lti(torch.randn(B, S, H), torch.randn(B, S, H))
-        assert out.shape == (B, S, H)
-
-    def test_structural_params_flagged(self):
-        lti = LTIInjection(H)
-        assert getattr(lti.A_log, "_no_weight_decay", False)
-        assert getattr(lti.dt_bias, "_no_weight_decay", False)
-        assert getattr(lti.B, "_no_weight_decay", False)

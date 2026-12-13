@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.join(REPO, "evals"))
 from test_cortex_eval import VOCAB, _build_raven  # noqa: E402
 
 from eval_carry_2x2 import (  # noqa: E402
-    CELLS, EFFECTS, chain_nll, compute_effects, has_latent_channel, null_e,
+    CELLS, EFFECTS, chain_nll, select_cells, compute_effects, has_latent_channel, null_e,
     null_z,
 )
 
@@ -350,3 +350,24 @@ class TestTheEffectsArithmetic:
         for label in ("E_main", "Z_main", "Z_alone"):
             assert "Positive =" in eff[label]["note"], label
         assert "NEGATIVE" in eff["interaction"]["note"]
+
+
+# Moved from tests/test_j1_readout.py (2026-12-13) when the J1 scorer was deleted.
+class TestTheCellsFlag:
+    def test_subset_and_order(self):
+        assert [c[0] for c in select_cells(CELLS, "E1Z0,E1Z1")] == ["E1Z1", "E1Z0"]
+
+    def test_empty_is_everything(self):
+        assert select_cells(CELLS, "") == CELLS
+
+    def test_unknown_and_single_cells_are_refused(self):
+        with pytest.raises(SystemExit):
+            select_cells(CELLS, "E1Z1,E9Z9")
+        with pytest.raises(SystemExit):
+            select_cells(CELLS, "E1Z1")
+
+    def test_the_record_says_which_cells_and_checkpoint(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "evals", "eval_carry_2x2.py"), encoding="utf-8").read()
+        assert '"checkpoint": args.checkpoint' in src
+        assert '"cells": [c[0] for c in cells]' in src

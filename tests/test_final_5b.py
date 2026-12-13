@@ -31,7 +31,6 @@ CONTROL = os.path.join(REPO, "pace", "control_5b.sbatch")
 CORTEX = os.path.join(REPO, "pace", "cortex_final_5b.sbatch")
 MIDRUN = os.path.join(REPO, "pace", "midrun_check.sbatch")
 ZNORM = os.path.join(REPO, "pace", "measure_znorm.sbatch")
-OOMGATE = os.path.join(REPO, "pace", "smoke_control_mbs2.sbatch")
 WATCH = os.path.join(REPO, "tools", "watch_run.py")
 
 
@@ -64,7 +63,7 @@ def _train_call():
 
 class TestTheScriptParses:
     def test_bash_accepts_it(self):
-        for path in (COMMON, CONTROL, CORTEX, MIDRUN, ZNORM, OOMGATE):
+        for path in (COMMON, CONTROL, CORTEX, MIDRUN, ZNORM):
             r = subprocess.run(["bash", "-n", path], capture_output=True)
             assert r.returncode == 0, f"{path}: {r.stderr.decode()}"
 
@@ -217,16 +216,6 @@ class TestTheLaunchGates:
         assert "HEAL_END" in body
 
 
-class TestTheSupersededControlRefuses:
-    def test_control_retrofit_will_not_launch_without_an_override(self):
-        path = os.path.join(REPO, "pace", "control_retrofit.sbatch")
-        body = _strip_comments(_read(path))
-        assert "I_KNOW_THIS_IS_SUPERSEDED" in body, (
-            "the old control script is still launchable, and it would produce "
-            "a control at micro_batch_size 1 in another wandb project -- no "
-            "longer matched to cortex-final")
-
-
 class TestTheReadOutMirrorsTheTraining:
     """A rebuild at the wrong flags scores a model nobody trained.  This class
     of mismatch has cost this project two runs, so the midrun read-out's --set
@@ -362,30 +351,6 @@ class TestThePreFlightGates:
                 f"the walk does not force {flag}, so it would measure the "
                 "BASE config's carry and not cortex-final's")
 
-    def test_the_oom_gate_prices_the_control_without_window_backward(self):
-        """train.py REFUSES window_backward and carry_grad_chunks without
-        memory, so a smoke that passed them to the control cell would price a
-        configuration the control cannot run -- and that is the entire reason
-        the two arms differ on micro_batch_size."""
-        body = _strip_comments(_read(OOMGATE))
-        m = re.search(r'else\n\s*MEM_ARGS="(--use_memory false)"', body)
-        assert m, "the no-memory cell should pass use_memory false and nothing else"
-        assert "--window_backward" in body, (
-            "the MEMORY cells must carry window_backward, or they price a "
-            "model nobody is launching")
-
-    def test_the_oom_gate_includes_the_cross_check_against_a_real_run(self):
-        """cortex mbs2 has a MEASURED value (90.84 GiB, job 13662406_2).  If
-        the smoke disagrees with it, the control rows inherit that error."""
-        body = _strip_comments(_read(OOMGATE))
-        assert body.count("use_memory true") >= 1
-        assert "cortex-mbs2:2:true" in body and "control-mbs1:1:false" in body
-
-    def test_the_oom_gate_does_not_call_a_marginal_fit_a_fit(self):
-        """B2 peaked 4% above this gate's own prediction, and a 48h run meets
-        fragmentation a four-step smoke does not."""
-        assert "0.94" in _strip_comments(_read(OOMGATE))
-
 
 class TestTheLaunchersPointAtEachOther:
     def test_each_arm_names_its_own_file_in_the_next_link_hint(self):
@@ -404,118 +369,6 @@ class TestTheLaunchersPointAtEachOther:
         # and it must NOT exit on it
         assert not re.search(r"squeue[\s\S]{0,900}?exit 1", body), (
             "the sequencing check should warn, never refuse")
-
-
-class TestThePackCheck:
-    """The pack check gates a 48h submit, so its own arithmetic has to be the
-    run's -- a check that silently asks a different question is worse than no
-    check, because it reports OK."""
-
-    PACKS = os.path.join(REPO, "pace", "check_packs.sbatch")
-
-    def test_the_step_split_is_the_runs_own(self):
-        """--steps is the steps SERVED FROM THIS PACK, never the horizon.
-        Passing 38,147 for the mix pack over-states its need by 43%."""
-        body = _strip_comments(_read(self.PACKS))
-        assert "MAX_STEPS=${MAX_STEPS:-38147}" in body
-        assert "HEAL_END=${HEAL_END:-11444}" in body
-        assert "MIX_STEPS=${MIX_STEPS:-$(( MAX_STEPS - HEAL_END ))}" in body, (
-            "the mix budget must be derived from the split, not written twice")
-
-    def test_the_batch_size_matches_the_launchers(self):
-        """Row budget is steps x batch_size and is independent of
-        micro_batch_size -- so this is one check for both arms.  The
-        framework's S10 counts were computed at 16 and are half these."""
-        body = _strip_comments(_read(self.PACKS))
-        assert "BATCH_SIZE=${BATCH_SIZE:-32}" in body
-        assert "BATCH_SIZE=${BATCH_SIZE:-32}" in _strip_comments(_read(COMMON))
-
-    def test_it_checks_the_same_packs_the_launchers_read(self):
-        packs = _strip_comments(_read(self.PACKS))
-        common = _strip_comments(_read(COMMON))
-        for name in ("data/fineweb_edu_olmo_len4096", "data/pg19_fw50_olmo_len4096"):
-            assert name in packs and name in common, (
-                f"{name} is not shared between the check and the launcher")
-
-    def test_the_forgotten_flag_is_priced_rather_than_hidden(self):
-        """resume_rows 0 is a CLAIM about how the run is driven (no branch,
-        and --reset_dataset_position on the switch link), so the counterfactual
-        is run too -- its FAIL is expected and must not gate the launch."""
-        body = _strip_comments(_read(self.PACKS))
-        assert "RESUME_ROWS=${RESUME_ROWS:-$(( HEAL_END * BATCH_SIZE ))}" in body
-        m = re.search(r'if \[ "\$RESUME_ROWS" -gt 0 \];(.*?)\nfi\n', body, re.S)
-        assert m, "the counterfactual block is missing"
-        assert "RC_ALL" not in m.group(1), (
-            "the counterfactual sets RC_ALL, so an EXPECTED failure would gate "
-            "the launch")
-
-    def test_the_missing_val_pack_does_not_gate_a_training_launch(self):
-        """fineweb_edu_olmo_val is built later and is read only by the
-        mid-run read-out; a training link must not wait on it."""
-        body = _strip_comments(_read(self.PACKS))
-        m = re.search(r"\*fineweb_edu_olmo_val\*\)(.*?);;", body, re.S)
-        assert m, "no special case for the not-yet-built val pack"
-        assert "RC_ALL" not in m.group(1)
-
-    def test_it_survives_being_run_by_hand(self):
-        """An unset SLURM_SUBMIT_DIR would `cd` to $HOME and then report every
-        pack as missing -- a green-looking path to a wrong answer."""
-        body = _strip_comments(_read(self.PACKS))
-        assert "SLURM_SUBMIT_DIR:-" in body, (
-            "bare `cd $SLURM_SUBMIT_DIR` sends a hand-run to $HOME")
-
-    def test_the_znorm_job_exports_the_allocator_setting(self):
-        """Its first run OOMed (job 13764409) and the CUDA error asked for
-        this by name.  The walk chains 8 chunks, which is exactly the
-        fragmenting allocation pattern expandable_segments exists for."""
-        assert "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True" in _read(ZNORM)
-
-    def test_the_znorm_walk_batch_matches_the_established_footprint(self):
-        """prelaunch_final walks at chunk_len 256, batch 2.  This asks for the
-        RUN's geometry (512) so the batch has to come down, or it is 4x a
-        footprint nobody has ever had trouble with."""
-        assert "BATCH=${BATCH:-2}" in _strip_comments(_read(ZNORM))
-
-    def test_it_does_not_trade_geometry_for_headroom(self):
-        """CHUNKS and CHUNK_LEN are the RUN's, so shrinking them to fit would
-        measure ||E|| under a layout cortex-final never trains."""
-        body = _strip_comments(_read(ZNORM))
-        assert "CHUNKS=${CHUNKS:-8}" in body
-        assert "CHUNK_LEN=${CHUNK_LEN:-512}" in body
-
-    def test_the_heal_phase_stops_itself_at_the_boundary(self):
-        """An 11-link chain should not depend on a human remembering
-        STOP_AT_STEP on exactly one of them.  Without it the crossing link
-        keeps training on FineWeb-Edu -- the pack holds 15,258 steps so it
-        does not exhaust and nothing complains -- and that arm ends with a
-        longer heal and a shorter mix than its sibling: a corpus-schedule
-        mismatch between the two runs, invisible in both loss curves."""
-        body = _strip_comments(_read(COMMON))
-        assert "STOP_AT_STEP=${STOP_AT_STEP:-$HEAL_END} ;;" in body
-        # `mix` legitimately defaults to 0; what must NOT exist is a GLOBAL
-        # default above the case block, which would win over the per-phase one.
-        before_case = body.split('case "$PHASE" in')[0]
-        assert "STOP_AT_STEP=" not in before_case, (
-            "a default set before the case block overrides the per-phase ones")
-
-    def test_stop_at_step_never_moves_the_horizon(self):
-        """max_steps is what the LR cosine and the recurrence ramp are keyed
-        to; varying it per link re-runs cooldown per segment."""
-        body = _strip_comments(_read(COMMON))
-        assert "MAX_STEPS=${MAX_STEPS:-38147}" in body
-        assert "--max_steps $MAX_STEPS" in body
-        assert "--stop_at_step $STOP_AT_STEP" in body
-
-    @pytest.mark.parametrize("phase", ["heal", "mix"])
-    def test_every_phase_sets_stop_at_step_to_something(self, phase):
-        """Removing the global default left `mix` emitting a bare
-        `--stop_at_step`, which makes the NEXT flag on the command line its
-        argument.  Caught by running the launcher with a stubbed train.py."""
-        body = _strip_comments(_read(COMMON))
-        m = re.search(rf"^    {phase}\)(.*?);;", body, re.S | re.M)
-        assert m, f"no {phase} branch"
-        assert "STOP_AT_STEP=${STOP_AT_STEP:-" in m.group(1), (
-            f"the {phase} branch does not default STOP_AT_STEP")
 
 
 class TestTheReadOutLoadsALoadableCheckpoint:

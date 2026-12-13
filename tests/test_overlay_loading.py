@@ -43,7 +43,6 @@ EVALS = os.path.join(REPO, "evals")
 EXEMPT = {
     "model_utils.py",        # the loader itself
     "download_datasets.py",  # no model
-    "flops.py",              # arithmetic only
 }
 
 

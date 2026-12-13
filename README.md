@@ -69,16 +69,12 @@ resume-compatible. `accum_max` is a plain int and is safe to raise.
 
 ## Training on PACE
 
-Everything runs through one driver per study; nothing past the current stage is ever committed, and
-every stage is one command. The current study is **B2**, a two-phase retrofit:
-
-```bash
-bash pace/submit_retrofit_b2.sh heal          # shared healing phase, 0 -> 91,552 steps (1.5B tok)
-bash pace/submit_retrofit_b2.sh status        # queue + resumable/evaluable step per run
-bash pace/submit_retrofit_b2.sh branch accum  # branch an arm off the healing checkpoint
-bash pace/submit_retrofit_b2.sh resume accum  # continue an arm (one 48h H200 link at a time)
-bash pace/submit_retrofit_b2.sh gate          # carry ablation + slices + buffer diagnostic
-```
+The current line branches limbs off the v2-buffer lineage with `pace/pm_limbs.sbatch` and reads
+them with `pace/pm_limb_readout.sbatch`; each header holds the exact `sbatch` lines. The 5B pair was
+trained with `pace/cortex_final_5b.sbatch` and `pace/control_5b.sbatch` (shared body
+`pace/final_5b_common.sh`), starting from B2's two-phase recipe described below. Launchers for closed
+lines (B1/B2 retrofit drivers, rung1, the J-arms, the September P-series probes) were removed on
+2026-12-13; they are in git history before that commit.
 
 Why a *shared* healing phase is legitimate: accum's parameters are a strict subset of gated's, so
 healing as accum trains everything both arms need except the gate. The branch loads weights
@@ -93,9 +89,6 @@ cooldown per segment and bakes a sawtooth into the weights. To end a phase early
 lands at step 76,294 — inside the healing phase, which is what makes every arm checkpoint
 comparable to the fixed-recurrence Track A arms.
 
-`pace/b1_retrofit.sbatch` + `submit_retrofit_b1.sh` are the earlier single-phase retrofit;
-`pace/rung1_*.sbatch` are the short frozen-loop side-runs.
-
 Hardware: H200 (141GB) is the standard for anything at full recurrence — the 4x1024-chunk backward
 graph OOMs an A100-80GB even with no memory carried, and there is no gradient-checkpointing flag
 here. A100 requests need `--gres=gpu:A100:1` plus `--constraint=A100-80GB` (the memory size is a
@@ -109,12 +102,11 @@ identical by construction and acts as the control; the delta on chunks 2+ is wha
 worth, in nats/token. It resolves ~0.001 nats at n=150-200.
 
 ```bash
-bash pace/submit_evals_all.sh                 # basic + long-context for every final_checkpoint
+sbatch pace/eval_basic.sbatch                 # benchmarks for one HF-dir checkpoint
+sbatch pace/eval_longcontext.sbatch           # BABILong / LongMemEval for one checkpoint
 ```
 
-```bash
-bash pace/submit_ceiling_probes.sh            # oracle-ceiling probes (forward-only, cheap)
-```
+The oracle-ceiling probe (`evals/eval_context_ceiling.py`) runs inside `pace/pm_mech.sbatch`.
 
 Individual sbatch files take their configuration from the environment (`OUT_ROOT`, `RUN`,
 `CKPT_NAME`, `BASE`, `EVAL_TAG`, `N_CHUNKS`, `T_EVAL`, ...). **`EVAL_TAG` is the results
@@ -144,9 +136,7 @@ designed before they are run:
 
 ```bash
 python evals/download_datasets.py                  # login node; also fetches babilong-1k-samples
-python tools/preflight_longcontext.py --want 250   # does the requested n actually exist?
 python tools/power_longcontext.py                  # what n would make the contrast testable
-bash pace/submit_longcontext_power.sh              # T in {8,16,32} x {carry, no-carry}
 python tools/analyze_longcontext_pairs.py --pairs --on <dir> --off <dir>
 python tools/analyze_longcontext_pairs.py --ladder --root <tag dir> --arm <run>
 ```
@@ -207,8 +197,7 @@ and `tests/test_timeleft.py` **mirror** its logic — keep the mirrors in sync w
 8. **An eval dataset can cap n below what you asked for, and say nothing.** Every long-context
    table in this repo is n=100 per bucket because `RMT-team/BABILong` holds exactly 100 rows per
    (task, length) — the jobs asked for 500. Nothing truncated; the file ran out, and the shortfall
-   was visible only in a totals column written GPU-hours later. `eval_babilong.py` now warns, and
-   `tools/preflight_longcontext.py` checks before submission. `longmemeval_s` has the same shape of
+   was visible only in a totals column written GPU-hours later. `eval_babilong.py` now warns. `longmemeval_s` has the same shape of
    limit and no escape: 500 questions total, so that eval cannot be powered past ~250/bucket at all.
 9. **Fresh modules grafted onto a `from_pretrained` checkpoint are not initialized by `__init__`.**
    `post_init` re-initializes them as "missing keys", and the transformers meta-device path leaves

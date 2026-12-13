@@ -118,7 +118,7 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--src", required=True, help="HF hub id or local checkpoint dir")
     ap.add_argument("--dst", required=True, help="output model dir (created)")
-    ap.add_argument("--variant", required=True, choices=["olmo", "llama"])
+    ap.add_argument("--variant", required=True, choices=["olmo"])
     # optional: bake memory flags into config.json (else pass --cortex.* to train.py)
     ap.add_argument("--use_memory", action="store_true")
     ap.add_argument("--memory_slots", type=int, default=None)

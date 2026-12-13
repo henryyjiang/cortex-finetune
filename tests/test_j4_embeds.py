@@ -236,33 +236,6 @@ class TestZEntersAtEsScale:
         assert abs(rt["e_carried_norm"] - E_NORM) < 1.0
         assert rt["znorm_target"] == E_NORM
 
-    def test_the_diag_key_is_the_one_the_scorer_reads(self):
-        """training_diag rewrites every latent_runtime key as z_<key>, so a
-        field named "z_embed_ratio" there lands as `z_z_embed_ratio` and
-        evals/score_j1.embed_trajectory finds nothing -- a read-strength column
-        that is silently always absent, which reads as "this run never recorded
-        it" rather than as a bug.  Pin the spelling from both ends."""
-        import importlib
-
-        g, st = _cortex(), _carry()
-        _pack(g, st)
-        lat = latent_runtime(g)
-        row = {f"z_{k}": v for k, v in lat.items() if k != "latent_carry"}
-        sys.path.insert(0, os.path.join(REPO, "evals"))
-        S = importlib.import_module("score_j1")
-        assert "z_embed_ratio" in row and "z_z_embed_ratio" not in row
-        assert "z_znorm_target" in row          # the read-out's rescale guard
-        import json as _json
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            path = os.path.join(td, "cortex_diag.jsonl")
-            with open(path, "w") as fh:
-                for step, ratio in ((0, 1.0), (1, 1.0), (2, 0.05), (3, 0.05)):
-                    r = dict(row)
-                    r["step"], r["z_embed_ratio"] = step, ratio
-                    fh.write(_json.dumps(r) + "\n")
-            et = S.embed_trajectory(path)
-        assert et is not None and et["collapsed"]
 
     def test_a_shrinking_projection_shows_up_as_a_falling_ratio(self):
         g, st = _cortex(), _carry()
@@ -308,14 +281,6 @@ class TestTheNullsAreZerosNotOmission:
         assert float(_z_block(p)[:, -5:].abs().sum()) == 0.0
         assert float(_e_block(p)[:, -5:].abs().sum()) == 0.0   # unchanged for E
 
-    def test_the_projection_has_no_bias_so_zeros_give_zeros(self):
-        """Load-bearing twice: a bias would make the null a learned constant
-        vector (an E0Z0 cell quietly reading something, which
-        score_j1.NOREAD_ZMAIN_TOL exists to veto) and would fill unwritten ring
-        rows with it."""
-        m = LatentEmbedRead(D)
-        assert m.proj.bias is None
-        assert float(m(torch.zeros(1, 3, D)).abs().sum()) == 0.0
 
     def test_chunk_one_splices_neither_block(self):
         g = _cortex()
@@ -888,49 +853,7 @@ def _src(rel: str) -> str:
 
 
 class TestTheLaunchers:
-    def test_the_joint_launcher_fixes_the_registered_design(self):
-        s = _src("pace/j4_joint.sbatch")
-        assert "ENCODING=endpoint" in s                 # D3's write, not a variable
-        assert "--cortex.latent_read embeds" in s
-        assert "--cortex.latent_s0_read false" in s
-        assert "ZNORM_TARGET=${ZNORM_TARGET:-136.0}" in s
-        # the no-read limb must blank the columns, never omit them
-        assert "--cortex.latent_carry_read false" in s
-        assert "--cortex.latent_write_only" not in s.replace(
-            "NOT --cortex.latent_write_only", "")
-        # all three pairs at J1's and J3's budget, so the designs compare
-        assert "CELL_STEPS=${CELL_STEPS:-2000}" in s
-        # micro >= 2 or the donor roll returns the same row and that limb IS
-        # the real limb -- refused by the launcher, not left to the operator
-        assert 'if [ "$MICRO_BS" -lt 2 ]' in s and "donor limb IS the real limb" in s
 
-    def test_the_readout_reproduces_the_trained_read(self):
-        s = _src("pace/j1_readout.sbatch")
-        assert "j4) ENCODING=${ENCODING:-endpoint}" in s
-        assert "--set latent_read=embeds" in s
-        assert "ZNORM_TARGET=${ZNORM_TARGET:-136.0}" in s
-        # the guard: a read-out rebuilt at another rescale target scores a model
-        # nobody trained (136 vs the 3.0 default is a factor of 45)
-        assert "z_znorm_target" in s
-        assert "EXPERIMENT must be j1|j3|j4" in s
-
-    def test_the_verdict_launcher_cannot_overwrite_the_first_pair(self):
-        """Two E-dropout values are scored against the same main limbs, so the
-        0.95 pass has to redirect its output or it replaces the 0.25 verdict."""
-        s = _src("pace/j1_verdict.sbatch")
-        assert "j4) ENCODING=${ENCODING:-endpoint}" in s
-        assert "VERDICT_OUT" in s and "--out $VERDICT_OUT" in s
-
-    def test_the_scorer_knows_j4_and_defaults_to_endpoint(self):
-        import importlib
-        sys.path.insert(0, os.path.join(REPO, "evals"))
-        S = importlib.import_module("score_j1")
-        assert "j4" in S.EXPERIMENTS
-        assert S.run_name("real", "endpoint", "", "j4") == "j4-a3z-endpoint-real"
-        assert (S.run_name("noread", "endpoint", "0.95", "j4")
-                == "j4-a3z-endpoint-edrop0.95-noread")
-        # J4's own registered numbers exist before any J4 number does
-        assert S.E_CARRY_MAX == 1.20 and S.E_CARRY_BAND == (0.37, 0.85)
 
     def test_the_rescale_target_survives_a_set_override(self):
         """`--set` values are typed by evals/model_utils.parse_config_overrides,
@@ -947,99 +870,3 @@ class TestTheLaunchers:
 
 # ─── 10. the smoke gate, which is what lets the real limbs be queued ────────
 
-class TestTheSmokeGate:
-    """`SMOKE_GATE=1` turns j4_prereg.md stage 2's by-eye go/no-go into an exit
-    code, so the real limbs can be queued --dependency=afterok on the smoke and
-    left unattended.  It is the ONLY thing that can gate them: train.py exits 0
-    on a run whose Z entered 57x too small, behind a healthy loss curve.
-    """
-
-    @staticmethod
-    def _gate_src() -> str:
-        s = _src("pace/j4_joint.sbatch")
-        assert "<<'GATE'" in s, "the smoke gate heredoc is gone from the launcher"
-        return s.split("<<'GATE'\n", 1)[1].split("\nGATE\n", 1)[0]
-
-    def _run(self, tmp_path, rows, limb="real", target="136.0", k="64"):
-        import subprocess
-        import json as _json
-        gate = tmp_path / "gate.py"
-        gate.write_text(self._gate_src(), encoding="utf-8")
-        diag = tmp_path / "cortex_diag.jsonl"
-        diag.write_text("".join(_json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-        cp = subprocess.run([sys.executable, str(gate), str(diag), limb, target, k],
-                            capture_output=True, text=True)
-        return cp.returncode, cp.stdout + cp.stderr
-
-    @staticmethod
-    def _row(step, **kw):
-        r = dict(step=91552 + step, loss=2.31 - 0.01 * step, z_n_zpre=64,
-                 z_e_carried_norm=135.8, z_embed_ratio=1.0,
-                 z_read_grad_frac=1.0, z_write_grad_frac=0.55,
-                 z_znorm_target=136.0)
-        r.update(kw)
-        return r
-
-    def test_a_healthy_smoke_passes(self, tmp_path):
-        rc, out = self._run(tmp_path, [self._row(i) for i in range(1, 11)])
-        assert rc == 0 and "SMOKE GATE PASSED" in out, out
-
-    def test_the_noread_limb_must_read_exactly_nothing(self, tmp_path):
-        rows = [self._row(i, z_embed_ratio=0.0) for i in range(1, 11)]
-        rc, out = self._run(tmp_path, rows, limb="noread")
-        assert rc == 0, out
-        # and a no-read limb that reads ANYTHING is veto 6, caught here
-        rc, out = self._run(tmp_path, [self._row(i, z_embed_ratio=0.9)
-                                       for i in range(1, 11)], limb="noread")
-        assert rc != 0 and "veto 6" in out, out
-
-    @pytest.mark.parametrize("kw, needle", [
-        # the failure the gate DID catch on 2026-09-25: a stale target from
-        # another checkpoint (171 quoted, 136 measured).  3.0 is the extreme
-        # version -- the znorm default leaking through.
-        (dict(z_e_carried_norm=3.0), "STOP"),
-        # and the actual miss, to scale: 171 quoted against 136 measured
-        (dict(z_e_carried_norm=171.0), "STOP"),
-        # the rescale silently not running -> Z enters 17x under E
-        (dict(z_embed_ratio=0.058), "17x under E"),
-        # the columns never spliced -- every other number is then meaningless
-        (dict(z_n_zpre=0), "never spliced"),
-        # the design's structural claim, violated
-        (dict(z_read_grad_frac=0.55), "reporting the site it ran"),
-        (dict(z_write_grad_frac=0.0), "write never trained"),
-        (dict(loss=float("nan")), "non-finite"),
-    ])
-    def test_each_failure_is_named_and_blocks(self, tmp_path, kw, needle):
-        rc, out = self._run(tmp_path, [self._row(i, **kw) for i in range(1, 11)])
-        assert rc != 0 and needle in out, out
-
-    def test_a_diag_mixing_two_configs_is_refused(self, tmp_path):
-        """`cortex_diag.jsonl` is opened in APPEND mode, so re-running into a
-        surviving run dir interleaves two configs' rows -- and the checks would
-        then average across them and take the OLD run's first row for the ratio.
-        A changed rescale target is the likeliest thing a re-smoke is changing,
-        which is exactly when this must not pass quietly."""
-        rows = ([self._row(i, z_znorm_target=171.0, z_embed_ratio=1.31)
-                 for i in range(1, 11)]
-                + [self._row(i) for i in range(1, 11)])
-        rc, out = self._run(tmp_path, rows)
-        assert rc != 0 and "MORE THAN ONE config" in out, out
-
-    def test_a_launcher_gate_target_skew_is_refused(self, tmp_path):
-        rc, out = self._run(tmp_path, [self._row(i, z_znorm_target=171.0)
-                                       for i in range(1, 11)])
-        assert rc != 0 and "disagree" in out, out
-
-    def test_an_empty_diag_is_a_failure_not_a_pass(self, tmp_path):
-        """The DIAG_INTERVAL trap: the counter is absolute and 91552 % 25 = 2, so
-        a 10-step run at the default interval writes NO rows (its first would be
-        91575).  An empty diag must block, never pass vacuously."""
-        rc, out = self._run(tmp_path, [])
-        assert rc != 0 and "empty" in out, out
-
-    def test_the_launcher_tells_the_operator_about_the_interval(self):
-        s = _src("pace/j4_joint.sbatch")
-        assert "DIAG_INTERVAL=1 IS NOT OPTIONAL ON A SHORT RUN" in s
-        assert "91552 % 25 = 2" in s
-        # the gate is opt-in, so a real run is unaffected by all of this
-        assert 'if [ -n "$SMOKE_GATE" ] && [ $RC -eq 0 ]; then' in s

@@ -556,3 +556,94 @@ class TestOffNullIsTheNoReadModel:
             encoding="utf-8").read()
         assert 'else ("off",) if z_null == "off"' in src
         assert "z_null=args.z_null" in src
+
+
+# Moved from tests/test_readinto_gain.py (2026-12-13) when evals/diag_readinto_gain.py
+# was deleted: these pin cortex_graft's _null_latent and the read-norm recording.
+
+
+class TestTheScaleMatchedNull:
+    """Defect 2 of job 13420851.  A content control has to differ from the
+    real thing in CONTENT ONLY."""
+
+    def test_the_matched_null_has_the_real_z_row_norm(self):
+        m = _model()
+        z = torch.randn(2, 5, 64) * 3.0
+        out = m.cortex._null_latent(("noise_matched", None, 0), z)
+        assert torch.allclose(out.float().norm(dim=-1),
+                              z.float().norm(dim=-1), rtol=1e-4)
+
+    def test_it_matches_per_row_and_not_on_the_mean(self):
+        """The ring's rows are written at different chunk ages and their norms
+        are not equal, so a mean-matched null would be wrong row by row."""
+        m = _model()
+        z = torch.randn(1, 3, 64)
+        z[0, 0] *= 10.0
+        out = m.cortex._null_latent(("noise_matched", None, 0), z)
+        assert torch.allclose(out.float().norm(dim=-1),
+                              z.float().norm(dim=-1), rtol=1e-4)
+
+    def test_the_fixed_std_null_still_works_for_reproducing_the_old_run(self):
+        m = _model()
+        z = torch.randn(1, 4, 64)
+        out = m.cortex._null_latent(("noise", 0.02, 0), z)
+        assert out.shape == z.shape
+        assert float(out.float().norm(dim=-1).mean()) == pytest.approx(
+            0.02 * 64 ** 0.5, rel=0.3)
+
+    def test_zeros_are_still_refused(self):
+        m = _model()
+        with pytest.raises(ValueError, match="noise"):
+            m.cortex._null_latent(("zeros",), torch.randn(1, 2, 64))
+
+
+class TestTheAxisIsRecordedOnBothModules:
+    """Defect 3 of job 13420851: LatentRefresh returned before the recording,
+    so BOTH tier-0.5 cells had no axis and were scored on gate values."""
+
+    @pytest.mark.parametrize("module", ["xattn", "refresh"])
+    def test_all_three_norms_survive_a_forward(self, module):
+        m = _model(read=module, s0=(module == "refresh"))
+        _chain(m, n_chunks=2)
+        c = m.cortex
+        assert c._x_read_norm is not None and c._x_read_norm > 0
+        assert c._z_row_norm is not None and c._z_row_norm > 0
+        assert c._z_read_delta_norm is not None and c._z_read_delta_norm > 0
+
+    @pytest.mark.parametrize("module", ["xattn", "refresh"])
+    def test_the_delta_norm_tracks_the_gate(self, module):
+        m = _model(read=module, s0=(module == "refresh"))
+        _chain(m, n_chunks=2)
+        small = m.cortex._z_read_delta_norm
+        reader = m.cortex.latent_reader
+        p = getattr(reader, "gate", None)
+        with torch.no_grad():
+            (reader.alpha if p is None else p).fill_(1.0)
+        _chain(m, n_chunks=2)
+        assert m.cortex._z_read_delta_norm > small * 5, (
+            "the sweep's axis is this number; if it does not move with the "
+            "gate the reported ratios are fiction")
+
+    def test_the_refresh_ratio_is_against_the_columns_it_actually_touches(self):
+        """LatentRefresh perturbs n_pre of ~650 packed columns.  Measured
+        against the whole-sequence mean it would look ~5x quieter than it is,
+        and the two tiers would be on different axes."""
+        from cortex_graft import _row_norm
+        m = _model(read="refresh", s0=True)
+        _chain(m, n_chunks=2)
+        c = m.cortex
+        assert c._n_pre > 0
+        # the recorded ||x|| must be the carried block's, not the whole packed
+        # sequence's -- those differ, so this is a real distinction
+        assert c._x_read_norm is not None
+
+    def test_the_recorded_norm_is_a_row_norm_not_a_per_element_rms(self):
+        from cortex_graft import _row_norm
+        D = 2048
+        assert _row_norm(torch.full((1, 4, D), 1.0)) == pytest.approx(
+            D ** 0.5, rel=1e-4)
+
+    def test_it_is_computed_in_fp32_from_a_bf16_state(self):
+        from cortex_graft import _row_norm
+        t = torch.full((1, 2, 512), 1.0, dtype=torch.bfloat16)
+        assert _row_norm(t) == pytest.approx(512 ** 0.5, rel=1e-3)

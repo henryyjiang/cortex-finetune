@@ -269,8 +269,7 @@ class TestAControlArmCheckpointCannotBeScoredSilently:
         from cortex_memory.health import refuse_if_scrambled
         refuse_if_scrambled(_model(latent=False).cortex, "carry_2x2")
 
-    @pytest.mark.parametrize("tool", ["eval_carry_2x2", "eval_influence_horizon",
-                                      "diag_readinto_gain"])
+    @pytest.mark.parametrize("tool", ["eval_carry_2x2", "eval_influence_horizon"])
     def test_every_content_eval_calls_the_guard(self, tool):
         """A guard that exists and is not wired in is the RED 14 shape -- a
         correct check in code no run reaches."""

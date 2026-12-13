@@ -285,19 +285,3 @@ class TestTrainPyCarriesIt:
         assert "return total, total.exp(), n_ng, n_wg" in tail
 
 
-class TestTheLaunchersCarryIt:
-    def test_j1_turns_it_on_by_default(self):
-        s = _read("pace/j1_joint.sbatch")
-        assert "WINDOW_BACKWARD=${WINDOW_BACKWARD:-1}" in s
-        assert "--cortex.window_backward" in s
-
-    def test_the_price_measures_the_same_path(self):
-        s = _read("pace/j1_price_oom.sbatch")
-        assert "WINDOW_BACKWARD=${WINDOW_BACKWARD:-1}" in s
-        assert "--window_backward" in s
-
-    def test_the_price_can_gate_a_dependency_chain(self):
-        # sbatch --dependency=afterok needs a NON-ZERO exit when J1 does not
-        # fit; the price used to exit 0 on an OOM by design.
-        s = _read("pace/j1_price_oom.sbatch")
-        assert "REQUIRE_FIT" in s and "exit 3" in s

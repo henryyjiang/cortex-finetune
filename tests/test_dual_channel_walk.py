@@ -197,10 +197,6 @@ class TestTheHealthStatistics:
         with pytest.raises(ValueError, match="neither D"):
             split_carry(torch.randn(1, 4, 3 * D + 1), D)
 
-    def test_rank_stats_is_the_same_statistic_the_geometry_probe_uses(self):
-        from evals.diag_gate_geometry import rank_stats as probe_rank_stats
-        m = torch.randn(2, 8, 16)
-        assert probe_rank_stats(m) == rank_stats(m)
 
     def test_rank_stats_centres_first(self):
         """K vectors sharing a large common component read as cosine ~1.0

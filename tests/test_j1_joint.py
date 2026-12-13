@@ -363,32 +363,3 @@ class TestEDropout:
 
 # ─── the launcher ───────────────────────────────────────────────────────────
 
-class TestTheLauncher:
-    SB = os.path.join(REPO, "pace", "j1_joint.sbatch")
-
-    def _src(self):
-        with open(self.SB, encoding="utf-8") as fh:
-            return fh.read()
-
-    def test_each_limb_maps_to_its_flags(self):
-        s = self._src()
-        assert "latent_read_scramble true" in s          # donor
-        assert "latent_write_only true" in s             # no-read
-        assert "--cortex.latent_s0_read false" in s
-
-    def test_it_branches_from_the_heal_w16_slice(self):
-        assert "retro-b2-heal/checkpoint_91552_w16" in self._src()
-
-    def test_the_donor_limb_needs_two_rows_per_micro_batch(self):
-        s = self._src()
-        assert "MICRO_BS" in s and "-lt 2" in s
-
-    def test_diag_interval_is_always_passed(self):
-        # The memory file's standing warning: without it the in-flight
-        # monitoring silently does not happen.
-        assert "--cortex.diag_interval" in self._src()
-
-    def test_no_var_assignment_prefix_on_the_python_line(self):
-        for line in self._src().splitlines():
-            if line.strip().startswith("python train.py"):
-                assert "=" not in line.split("python")[0]
