@@ -400,6 +400,26 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
         echo "=== pm_read $LIMB (RETAIN) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/retain ==="
         exit $RC_ALL
     fi
+    # KEEPRULES=1 (2026-12-14): RETAIN with the slots FOUND per chunk, not given.
+    # Each older chunk keeps its top-3 rows by the next chunk's read attention
+    # (read:3), by how far the slot moved from the previous chunk (novel:3), or
+    # at random (random:3); 3,4,5 is the reference (Q6's PASS, must reproduce).
+    # --pair_sim: is the fact chunk's write closer to an earlier move of the
+    # same person than to other people's moves?  Verdicts PRE-REGISTERED in
+    # tools/stage1_reading.py Q7.
+    #   sbatch --array=11 -t 8:00:00 --export=ALL,KEEPRULES=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    # -> $RES/keeprules.  ~4 h, like RETAIN.
+    if [ "${KEEPRULES:-}" = "1" ]; then
+        [ -n "$IS_BABI" ] || { echo "KEEPRULES=1 is for the memory limbs (--array=11,13-16)"; exit 1; }
+        step "automatic keep rules: older chunks keep their top-3 rows by a score, qa1 2k-16k (8 x 512, T $T)"
+        python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+            --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
+            --T "$T" --restore 16 --retain ${KEEP_RULES:-3,4,5 read:3 novel:3 random:3} \
+            --pair_sim --out_dir "$RES/keeprules" || RC_ALL=$?
+        echo "=== pm_read $LIMB (KEEPRULES) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/keeprules ==="
+        exit $RC_ALL
+    fi
     # HORIZON=1 (2026-12-09, long-term plan stage 1, problem 5): how far back
     # E and Z each still matter, never measured on v2 (the Oct v1 battery: Z
     # d 1-2, E d 3-5).  I(d), d 1-7 on PG-19: another document's write swapped

@@ -127,3 +127,81 @@ def test_q6_crowding_is_the_sets_share_on_busy_minus_single_fact_chunks():
     assert r["crowding_verdict"] == "NOT CROWDED"
     small = dict(list(_with_retain(_items(0.1, seed=2), far=0.4, seed=2).items())[:40])
     assert s1.q6(small)["3,4,5"]["crowding_verdict"] == "n/a"   # < 30 per bucket
+
+
+# -- Q7 (2026-12-14): automatic keep rules, stale-fact similarity -------------
+
+def _with_rules(items: dict, far: dict, d1: float = 0.5, seed: int = 0) -> dict:
+    """Retain conditions: name -> what it recovers at d 5-8 (0.5 elsewhere,
+    `d1` at d = 1 for the rules).  Paired noise per item, as on one model."""
+    rng = random.Random(seed)
+    for it in items.values():
+        n, d = rng.gauss(0, 0.05), it["distance"]
+        it["restore"]["retain"], it["restore"]["groups"] = {}, {}
+        for name, f in far.items():
+            rec = f if 5 <= d <= 8 else d1 if d == 1 and ":" in name else 0.5
+            it["restore"]["retain"][name] = {
+                "nll": 2 - rec + n, "fact_slots": [3, 4, 5] if name.startswith("read") else [0, 1, 2]}
+            it["restore"]["groups"][f"set:{name}"] = {"nll": 2 - 0.4 + n}
+    return items
+
+
+def _rules(read, novel=0.15, ref=0.308, **k):
+    return {"3,4,5": ref, "read:3": read, "novel:3": novel, "random:3": 0.15, **k}
+
+
+def test_q7a_a_rule_passes_when_it_beats_random_and_nears_the_reference():
+    r = s1.q7a(_with_rules(_items(0.15), _rules(0.30)))
+    assert r["repro"] and r["rules"]["read:3"]["verdict"] == "PASS"
+    assert r["rules"]["read:3"]["fact_both_3_5"] == 1.0
+    assert r["rules"]["novel:3"]["verdict"] == "NO BETTER THAN RANDOM"
+    assert r["rules"]["random:3"]["verdict"] == "BASELINE"
+    assert r["next"] == "limb keeps rows by read:3"
+    r = s1.q7a(_with_rules(_items(0.15, seed=1), _rules(0.22), seed=1))
+    assert r["rules"]["read:3"]["verdict"] == "BEATS RANDOM, UNDER REF"   # 0.22 < 0.8 x 0.308
+    assert r["next"].endswith("LEARNED")
+
+
+def test_q7a_guard_reproduction_and_the_read_vs_novel_tiebreak():
+    r = s1.q7a(_with_rules(_items(0.15), _rules(0.30), d1=0.1))
+    assert r["rules"]["read:3"]["verdict"] == "BROKEN"
+    r = s1.q7a(_with_rules(_items(0.15, seed=1), _rules(0.40, ref=0.40), seed=1))
+    assert not r["repro"] and "NOT COMPARABLE" in r["rules"]["read:3"]["verdict"]
+    tie = s1.q7a(_with_rules(_items(0.15, seed=2), _rules(0.30, novel=0.30), seed=2))
+    assert tie["next"] == "limb keeps rows by novel:3"   # read not ahead: the cheaper rule
+    ahead = s1.q7a(_with_rules(_items(0.15, seed=3), _rules(0.40, novel=0.28), seed=3))
+    assert ahead["next"] == "limb keeps rows by read:3"
+
+
+def _with_pairs(items: dict, same: float, other: float, sd: float = 0.05,
+                conflict_gap: int = 3, seed: int = 0) -> dict:
+    """Per item: one conflict chunk, two distract, two no-fact chunks; slots
+    3-5 carry `same` / `other` centred cosine.  A room-matched conflict chunk
+    with cosine 1 must be ignored."""
+    rng = random.Random(seed)
+
+    def p(cls, gap, base, room=False):
+        v = base + rng.gauss(0, sd)
+        return {"class": cls, "gap": gap, "same_room": room, "cos": [0.0] * 3 + [v] * 3 + [0.0] * 10}
+    for it in items.values():
+        it["pairs"] = ([p("conflict", conflict_gap, same), p("distract", 1, other),
+                        p("distract", 2, other), p("neutral", 4, other), p("neutral", 5, other),
+                        p("conflict", 6, 1.0, room=True)])
+    return items
+
+
+def test_q7b_overwrite_viable_needs_a_clear_most_similar_stale_chunk():
+    r = s1.q7b(_with_pairs(_items(0.1), 0.6, 0.1))
+    assert r["verdict"] == "OVERWRITE VIABLE" and r["top1"] > 0.95
+    assert abs(r["chance"] - 0.2) < 1e-9 and r["recency"] == 0.0 and not r["recency_flag"]
+    weak = s1.q7b(_with_pairs(_items(0.1, seed=1), 0.2, 0.1, sd=0.2, seed=1))
+    assert weak["effect"][1] > 0 and weak["verdict"] == "SAME PERSON CLOSER, TOO WEAK"
+    none = s1.q7b(_with_pairs(_items(0.1, seed=2), 0.1, 0.1, seed=2))
+    assert none["verdict"] == "NO PERSON SIGNAL"
+
+
+def test_q7b_flags_recency_and_needs_enough_items():
+    r = s1.q7b(_with_pairs(_items(0.1), 0.6, 0.1, conflict_gap=1))
+    assert r["recency"] == 1.0 and r["recency_flag"]
+    small = dict(list(_with_pairs(_items(0.1, seed=1), 0.6, 0.1, seed=1).items())[:20])
+    assert s1.q7b(small)["verdict"].startswith("n/a")

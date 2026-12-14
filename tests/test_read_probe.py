@@ -559,3 +559,132 @@ def test_readout_retain_branch_runs_before_the_gate_battery():
     assert i < r.index('step "val NLL pg19"')
     blk = r[i:r.index("fi", r.index("exit $RC_ALL", i))]
     assert "--restore 16 --retain" in blk and '"$RES/retain"' in blk
+
+
+# -- automatic keep rules (--retain RULE:K, 2026-12-14) -----------------------
+
+def test_retain_takes_a_per_chunk_keep_and_an_empty_keep_for_an_unscored_chunk():
+    final, writes, chunk, slot, sl = _retain_case()
+    per = {0: [1], 1: [2], 2: [3], 3: [0]}
+    out, info = rp.retain_carry(final, sl, chunk, slot, writes, per, whole=1)
+    # chunk 4 whole, then chunk 3 slot 0 (kept), chunk 2 slot 3, chunk 1 slot 2, chunk 0 slot 1
+    assert info["row_chunks"].count(4) == 4 and sorted(info["row_chunks"]) == [0, 1, 2, 3, 4, 4, 4, 4]
+    held = {(c, s) for c, s in [(2, 3), (1, 2), (0, 1)]}
+    got = {(c, s) for c in (0, 1, 2) for s in range(4) for r in range(9)
+           if r != 4 and torch.equal(out[r, :3], writes[c][s])}
+    assert got == held
+    out2, _ = rp.retain_carry(final, sl, chunk, slot, writes, {0: [], 1: [], 2: [], 3: []})
+    assert torch.equal(out2, final)                            # keeps nothing first: FIFO
+    with pytest.raises(ValueError):
+        rp.retain_carry(final, sl, chunk, slot, writes, {0: [9], 1: [], 2: [], 3: []})
+
+
+def test_top_slots_breaks_ties_low_and_ranks_unscored_rows_last():
+    s = [[0.1, 0.5, 0.5, 0.2], [None, 0.0, None, -1.0], None, [None] * 4]
+    assert rp.top_slots(s, 2) == {0: [1, 2], 1: [1, 3], 2: [], 3: []}
+
+
+def test_novelty_scores_a_moving_slot_above_a_constant_one():
+    g = torch.Generator().manual_seed(0)
+    base = torch.randn(3, 8, generator=g)
+    writes = []
+    for c in range(4):
+        w = base.clone()
+        w[1] = torch.randn(8, generator=g)                     # slot 1 holds the chunk
+        writes.append(w)
+    nov = rp.novelty_scores(writes)
+    assert len(nov) == 4 and all(abs(r[0]) < 1e-6 and r[1] > 0.1 for r in nov)
+    assert nov[0] == rp.novelty_scores([writes[0], writes[1]])[0]   # chunk 0 vs chunk 1
+    assert rp.novelty_scores(writes[:1]) == [[0.0, 0.0, 0.0]]
+
+
+def test_next_read_scores_attribute_forward_q_to_chunk_q_minus_1_only():
+    # forward 1 read chunk 0's 2 rows; forward 2 read chunk 1's slot 1, chunk 0's
+    # slot 0 and an unmatched row; chunk 2 is the newest (no next read)
+    mass = [[], [0.3, 0.7], [0.5, 0.9, 0.2]]
+    prov = [[(0, 0, True), (0, 1, True)], [(1, 1, True), (0, 0, True), (1, 0, False)]]
+    s = rp.next_read_scores(mass, prov, 3, 2)
+    assert s == [[0.3, 0.7], [None, 0.5], None]
+    with pytest.raises(ValueError):
+        rp.next_read_scores([[], [0.3]], prov, 3, 2)
+
+
+def test_keep_attn_sums_real_token_mass_per_e_column():
+    k = rp.KeepAttn.__new__(rp.KeepAttn)
+    k.reset()
+    k.col_mass.append(torch.zeros(2, dtype=torch.float64))
+    P = _P(2, 7)
+    lay = {"real": (4, 6), "E": (0, 2)}
+    k.add_read(0, P, lay, None)
+    k.add_read(1, P, lay, None)
+    want = 2 * P[:, 4:6, 0:2].double().sum((0, 1))
+    assert torch.allclose(torch.tensor(k.masses()[0], dtype=torch.float64), want)
+
+
+def test_pair_similarity_finds_the_same_persons_earlier_move():
+    g = torch.Generator().manual_seed(0)
+    W, d, n = 6, 16, 6
+    writes = [torch.randn(W, d, generator=g) for _ in range(n)]
+    writes[1][3] = writes[4][3] + 0.1 * torch.randn(d, generator=g)   # chunk 1 = earlier move
+    classes = {4: "fact", 1: "conflict", 2: "distract", 0: "distract"}
+    ps = rp.pair_similarity(writes, classes, 4, {0: {"kitchen"}, 2: {"garden"}}, "Kitchen")
+    by = {p["chunk"]: p for p in ps}
+    assert sorted(by) == [0, 1, 2, 3] and by[3]["class"] == "neutral"   # older chunks only
+    assert by[1]["class"] == "conflict" and by[1]["gap"] == 3
+    assert by[0]["same_room"] and not by[2]["same_room"]
+    assert by[1]["cos"][3] > 0.5 and all(abs(by[c]["cos"][3]) < by[1]["cos"][3] for c in (0, 2, 3))
+
+
+def test_fact_probe_keep_rules_end_to_end_on_the_stub(tmp_path, monkeypatch, capsys):
+    import diag_fact_probe as F
+    from test_babilong_dissect import FakeTok
+    from test_fact_probe import _StubModel, _stories
+    model, tok = _StubModel(), FakeTok()
+    data = {"1k": _stories(30, 1), "2k": _stories(30, 2)}
+
+    def fake_load(ckpt, name, slots, dtype, device, **k):
+        print(f"[load] overlaid {ckpt}: 0 missing / 0 unexpected keys")
+        return model.to(device), object()
+    monkeypatch.setattr(F, "load_checkpoint", fake_load)
+    monkeypatch.setattr(F, "load_bucket", lambda task, L, p, r: list(data[L]))
+    monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained",
+                        lambda *a, **k: tok)
+    W = _StubModel.WV
+    base = ["--model_name", "stub", "--checkpoint", "stub/chkpt.pt", "--lengths", "1k",
+            "2k", "--max_items", "15", "--folds", "3", "--boot", "50", "--restore", str(W)]
+    with pytest.raises(SystemExit):                            # read needs the replica
+        F.main(base + ["--retain", "read:2", "--out_dir", str(tmp_path / "x")])
+    with pytest.raises(SystemExit):                            # K = W is plain FIFO
+        F.main(base + ["--retain", f"novel:{W}", "--out_dir", str(tmp_path / "y")])
+    with pytest.raises(SystemExit):
+        F.parse_args(base + ["--retain", "best:2", "--out_dir", "z"])
+    out = tmp_path / "fp"
+    assert F.main(base + ["--retain", "0,1", "novel:2", "random:2", "--pair_sim",
+                          "--out_dir", str(out)]) == 0
+    res = json.loads((out / "results.json").read_text())
+    rs = res["retain"]
+    assert rs["sets"] == ["0,1", "novel:2", "random:2"] and rs["keep_veto"] is None
+    assert rs["slot_share"]["0,1"] == [0.5, 0.5, 0.0, 0.0]
+    assert abs(sum(rs["slot_share"]["novel:2"]) - 1) < 1e-2
+    items = [json.loads(l) for l in (out / "items.jsonl").read_text().splitlines()]
+    for it in items:
+        r = it["restore"]["retain"]["novel:2"]
+        if it["distance"] == 1:
+            assert r["fact_slots"] is None and r["fact_rows"] == W
+        else:
+            assert len(r["fact_slots"]) == 2
+            assert it["restore"]["groups"]["set:novel:2"]["slots"] == r["fact_slots"]
+        assert sum(r["picked"]) == 2 * (it["n_prime_chunks"] - 1)
+        assert all(p["chunk"] < it["src"] and len(p["cos"]) == W for p in it["pairs"])
+    assert any(p["class"] == "conflict" for it in items for p in it["pairs"])
+    assert {"conflict", "distract", "neutral"} <= set(res["pairs"]["n_pairs"])
+    assert "same-person similarity" in capsys.readouterr().out
+
+
+def test_readout_keeprules_branch_runs_before_the_gate_battery():
+    r = open(os.path.join(REPO, "pace/pm_limb_readout.sbatch"), encoding="utf-8").read()
+    i = r.index('if [ "${KEEPRULES:-}" = "1" ]')
+    assert i < r.index('step "val NLL pg19"')
+    blk = r[i:r.index("fi", r.index("exit $RC_ALL", i))]
+    assert "--restore 16 --retain ${KEEP_RULES:-3,4,5 read:3 novel:3 random:3}" in blk
+    assert "--pair_sim" in blk and '"$RES/keeprules"' in blk

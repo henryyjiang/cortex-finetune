@@ -99,6 +99,50 @@ items:
             back at zero updates; read the stale line before anything else.
 
   python tools/stage1_reading.py --retain eval_results/pm/limbs/pm-babi-fb/retain
+
+Q7 (2026-12-14, written before any of its results).  Q6 passed with the
+content slots GIVEN ({3,4,5} kept from every older chunk: R 5-8 0.151 ->
+0.308).  A buffer cannot be told them (another run uses slot 9), so Q7 asks
+whether a rule FINDS them, same checkpoint, zero updates (KEEPRULES=1
+read-out).  Each older chunk keeps its own top-3 rows by: read (attention its
+rows drew from the next chunk's tokens), novel (how far each slot moved from
+the previous chunk), random (baseline).  3,4,5 is the reference.  Fixed
+before the run: the anatomy data already shows ranking by write attention on
+the chunk's tokens picks slots 0/1/4, never 3 and 5 together, so that rule is
+not run.
+
+  Q7a, per rule:
+  repro     the reference must reproduce Q6: |R_ref(5-8) - 0.308| <= REPRO_TOL,
+            else every Q7a verdict is marked NOT COMPARABLE
+  guard     R_rule(d = 1) >= GUARD_KEEP x R_own(d = 1), else BROKEN
+  verdict   PASS = guard, R_rule - R_random at d 5-8 paired CI above 0, and
+            R_rule(5-8) >= REF_SHARE x R_ref(5-8); BEATS RANDOM, UNDER REF;
+            NO BETTER THAN RANDOM
+  reported  retain - own at 5-8 / 9+ / 2-4; the rule's 3 rows of the fact
+            chunk restored alone (group) vs 3,4,5 alone; the share of fact
+            chunks whose picks hold both 3 and 5; the slot share of all picks
+  next      both read and novel PASS -> the limb takes read only if read -
+            novel at 5-8 has its CI above 0 (else novel: no attention capture
+            in the buffer).  One PASS -> that rule.  No PASS -> which rows to
+            keep has to be LEARNED (a trained keep score), not read off.
+
+  Q7b, stale facts (pair_similarity on the raw E writes, mean over slots
+  SIM_SLOTS = 3,4,5, the twin's measured content slots; chunks naming the
+  fact's room left out): items with >= 1 older same-person move ('conflict')
+  and >= 1 older other-person move ('distract'), at least PAIR_MIN_N of them.
+  effect    per item mean sim(conflict) - mean sim(distract), bootstrap CI
+  top-1     share of items whose MOST similar older chunk (conflict, distract
+            or no-fact) is a conflict chunk, vs chance (n_conflict / n_older)
+            and vs recency (the nearest older chunk is a conflict chunk)
+  verdict   OVERWRITE VIABLE = effect CI above 0 and top-1 >= max(0.5, 2 x
+            chance); SAME PERSON CLOSER, TOO WEAK = effect CI above 0 only;
+            NO PERSON SIGNAL otherwise.  top-1 within 0.05 of recency is
+            flagged: the similarity may be recency, not person.
+  next      VIABLE -> a buffer rule 'a new content row replaces its most
+            similar old one' (its own pre-registration).  Otherwise the read
+            has to learn which fact is newer (an age signal), trained.
+
+  python tools/stage1_reading.py --keeprules eval_results/pm/limbs/pm-babi-fb/keeprules
 """
 from __future__ import annotations
 
@@ -110,6 +154,10 @@ import random
 GUARD_KEEP = 0.8
 RETAIN_TARGET = 0.30     # Q6: R at d 5-8 (the twin's slots 3-5 restored alone: 0.40)
 CROWD_MIN_N = 30         # Q6: items per fact-count bucket for a crowding verdict
+REF, Q6_R_REF, REPRO_TOL = "3,4,5", 0.308, 0.02   # Q7a: the reference must reproduce Q6
+REF_SHARE = 0.8          # Q7a: a rule must reach this share of the reference's R 5-8
+RANDOM = "random:3"
+SIM_SLOTS, PAIR_MIN_N = (3, 4, 5), 30             # Q7b
 FAR, NEAR = range(5, 8), range(1, 8)
 N_BOOT, SEED = 2000, 0
 
@@ -317,6 +365,99 @@ def q6(items: dict) -> dict:
     return out
 
 
+def _has_ret(it, n):
+    return n == "own" or n in (it["restore"].get("retain") or {})
+
+
+def R_ret(items: dict, n: str, b: str):
+    """R of retain condition n ('own' = the natural carry) in band b."""
+    col = (lambda it: _cols(it, "own")) if n == "own" else (lambda it: _rcols(it, n))
+    return ratio_R([col(it) for it in items.values()
+                    if _has_ret(it, n) and band(it["distance"]) == b])
+
+
+def ret_diff(items: dict, a: str, b: str, bnd: str):
+    """R_retain(a) - R_retain(b) in band bnd, same items, resampled jointly."""
+    col = lambda n, it: _cols(it, "own") if n == "own" else _rcols(it, n)  # noqa: E731
+    ids = [i for i, it in items.items() if band(it["distance"]) == bnd
+           and _has_ret(it, a) and _has_ret(it, b)]
+    return boot_diff([col(a, items[i]) for i in ids], [col(b, items[i]) for i in ids])
+
+
+def q7a(items: dict) -> dict:
+    names = next((list(it["restore"]["retain"]) for it in items.values()
+                  if it["restore"].get("retain")), [])
+    r_ref = R_ret(items, REF, "5-8") if REF in names else None
+    repro = r_ref is not None and abs(r_ref - Q6_R_REF) <= REPRO_TOL
+    out = {"R_ref_5_8": r_ref, "repro": repro, "rules": {}}
+    none4 = (None, None, None, 0)
+    for n in [n for n in names if ":" in n]:
+        r1, r_own = R_ret(items, n, "1"), R_ret(items, "own", "1")
+        guard = r1 is not None and r_own is not None and r_own > 0 and r1 >= GUARD_KEEP * r_own
+        r_far = R_ret(items, n, "5-8")
+        vs_rand = ret_diff(items, n, RANDOM, "5-8") if n != RANDOM and RANDOM in names else none4
+        beats = vs_rand[1] is not None and vs_rand[1] > 0
+        close = r_far is not None and r_ref is not None and r_far >= REF_SHARE * r_ref
+        v = ("BROKEN" if not guard else "BASELINE" if n == RANDOM else "PASS" if beats and close
+             else "BEATS RANDOM, UNDER REF" if beats else "NO BETTER THAN RANDOM")
+        fs = [it["restore"]["retain"][n].get("fact_slots") for it in items.values()
+              if _has_ret(it, n) and it["restore"]["retain"][n].get("fact_slots") is not None]
+        out["rules"][n] = {
+            "R_d1": (r1, r_own), "guard": guard, "R_5_8": r_far, "vs_random": vs_rand,
+            "vs_own_5_8": ret_diff(items, n, "own", "5-8"),
+            "vs_own_9plus": ret_diff(items, n, "own", "9+"),
+            "vs_own_2_4": ret_diff(items, n, "own", "2-4"),
+            "group_vs_ref": group_diff(items, f"set:{n}", f"set:{REF}"),
+            "fact_both_3_5": sum({3, 5} <= set(s) for s in fs) / len(fs) if fs else None,
+            "verdict": v if repro else f"{v} (NOT COMPARABLE: reference did not reproduce Q6)"}
+    passed = [n for n, r in out["rules"].items() if r["verdict"] == "PASS"]
+    rd = [n for n in passed if n.startswith("read:")]
+    nv = [n for n in passed if n.startswith("novel:")]
+    if rd and nv:
+        d = ret_diff(items, rd[0], nv[0], "5-8")
+        out["read_vs_novel"] = d
+        out["next"] = f"limb keeps rows by {rd[0] if d[1] is not None and d[1] > 0 else nv[0]}"
+    elif passed:
+        out["next"] = f"limb keeps rows by {passed[0]}"
+    else:
+        out["next"] = "no rule found the content rows: the keep score has to be LEARNED"
+    return out
+
+
+def _sim(p) -> float:
+    return sum(p["cos"][s] for s in SIM_SLOTS) / len(SIM_SLOTS)
+
+
+def q7b(items: dict) -> dict:
+    rows = []
+    for it in items.values():
+        ps = [p for p in it.get("pairs") or [] if not p["same_room"]]
+        con = [p for p in ps if p["class"] == "conflict"]
+        dis = [p for p in ps if p["class"] == "distract"]
+        if not con or not dis:
+            continue
+        best = max(ps, key=_sim)
+        near = min(ps, key=lambda p: p["gap"])
+        rows.append((sum(map(_sim, con)) / len(con) - sum(map(_sim, dis)) / len(dis),
+                     float(best["class"] == "conflict"), len(con) / len(ps),
+                     float(near["class"] == "conflict")))
+    n = len(rows)
+    if n < PAIR_MIN_N:
+        return {"n": n, "verdict": f"n/a (under {PAIR_MIN_N} items)"}
+    mean = lambda v: sum(v) / len(v)  # noqa: E731
+    eff, top1, chance, rec = (mean([r[i] for r in rows]) for i in range(4))
+    rng, boots = random.Random(SEED), []
+    for _ in range(N_BOOT):
+        boots.append(mean([rows[rng.randrange(n)][0] for _ in rows]))
+    boots.sort()
+    lo, hi = boots[int(0.025 * N_BOOT)], boots[int(0.975 * N_BOOT) - 1]
+    closer = lo > 0
+    v = ("OVERWRITE VIABLE" if closer and top1 >= max(0.5, 2 * chance)
+         else "SAME PERSON CLOSER, TOO WEAK" if closer else "NO PERSON SIGNAL")
+    return {"n": n, "effect": (eff, lo, hi), "top1": top1, "chance": chance,
+            "recency": rec, "recency_flag": top1 <= rec + 0.05, "verdict": v}
+
+
 def load_horizon(path: str, pads: set) -> dict:
     """depth -> {row: delta} for one channel, pad rows dropped."""
     with open(os.path.join(path, "results.json"), encoding="utf-8") as fh:
@@ -368,6 +509,7 @@ def main() -> int:
     p.add_argument("--twin_anatomy", help="Q5: pm-babi-fb anatomy dir (the measurement)")
     p.add_argument("--local", help="Q5: pm-babi-fblocal anatomy dir")
     p.add_argument("--retain", help="Q6: pm-babi-fb retain dir (RETAIN=1 read-out)")
+    p.add_argument("--keeprules", help="Q7: pm-babi-fb keeprules dir (KEEPRULES=1 read-out)")
     p.add_argument("--out", help="write the readings here as json")
     a = p.parse_args()
     res, twin = {}, load_items(a.twin) if a.twin else None
@@ -415,6 +557,32 @@ def main() -> int:
                   f"\n  near 2-4 {ci(r['near_2_4'])}\n  stale 5-8 {ci(r['stale_5_8'])}"
                   f"\n  crowding share(>=2 facts) - share(1) {ci(r['crowding'])} -> "
                   f"{r['crowding_verdict']}\n  -> {r['verdict']}")
+    if a.keeprules:
+        items = load_items(a.keeprules)
+        r = res["Q7a"] = q7a(items)
+        ci = lambda t: f"{_f(t[0])} [{_f(t[1])}, {_f(t[2])}] n={t[3]}"  # noqa: E731
+        print(f"Q7a keep rules; reference {REF} R 5-8 {_f(r['R_ref_5_8'])} vs Q6 {Q6_R_REF} "
+              f"-> {'reproduced' if r['repro'] else 'NOT REPRODUCED'}")
+        for n, x in r["rules"].items():
+            print(f"  {n}\n    R d=1 {_f(x['R_d1'][0])} vs own {_f(x['R_d1'][1])}  guard "
+                  f"{'ok' if x['guard'] else 'FAIL'}\n    R 5-8 {_f(x['R_5_8'])} (ref x "
+                  f"{REF_SHARE} = {_f(None if r['R_ref_5_8'] is None else REF_SHARE * r['R_ref_5_8'])})"
+                  f"; - random {ci(x['vs_random'])}\n    - own: 5-8 {ci(x['vs_own_5_8'])}, "
+                  f"9+ {ci(x['vs_own_9plus'])}, 2-4 {ci(x['vs_own_2_4'])}\n    its 3 fact-chunk "
+                  f"rows alone - {REF} alone {ci(x['group_vs_ref'])}; picks hold 3 and 5 on "
+                  f"{_f(x['fact_both_3_5'])} of fact chunks\n    -> {x['verdict']}")
+        if "read_vs_novel" in r:
+            print(f"  read - novel 5-8 {ci(r['read_vs_novel'])}")
+        print(f"  NEXT -> {r['next']}")
+        b = res["Q7b"] = q7b(items)
+        if "effect" in b:
+            print(f"Q7b stale facts, {b['n']} items, slots {SIM_SLOTS}\n  sim(same person) - "
+                  f"sim(other people) {_f(b['effect'][0])} [{_f(b['effect'][1])}, "
+                  f"{_f(b['effect'][2])}]\n  most similar older chunk is the same person's: "
+                  f"{b['top1']:.2f} (chance {b['chance']:.2f}, nearest-chunk {b['recency']:.2f}"
+                  f"{'; MAY BE RECENCY' if b['recency_flag'] else ''})\n  -> {b['verdict']}")
+        else:
+            print(f"Q7b stale facts: {b['verdict']}")
     if a.horizon:
         pads = set(json.load(open(a.pads))) if a.pads else set()
         r = res["Q3"] = q3(load_horizon(os.path.join(a.horizon, "horizon_e"), pads),

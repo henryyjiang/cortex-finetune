@@ -72,6 +72,16 @@ CONTENT-ROW RETENTION (--retain 3,4,5 3,5 0-7 3 5, needs --restore; 2026-12-13):
   restore group "set:SET").  Zero updates: the write is the checkpoint's own.
   Results under "retain"; the verdicts are tools/stage1_reading.py Q6.
 
+KEEP RULES (--retain 3,4,5 read:3 novel:3 random:3 --pair_sim, 2026-12-14):
+  the same retention with the kept slots FOUND per chunk, not given: each
+  older chunk keeps its top-K rows by the next chunk's read attention (read),
+  by how far the slot moved from the previous chunk (novel), or at random.
+  The read rule captures attention during the chain (read_probe.KeepAttn);
+  a veto on the first item refuses the run if the capture moved the chain.
+  --pair_sim records, per item, the fact chunk's rows against older chunks
+  holding an earlier move of the same person or other people's moves.
+  Verdicts: tools/stage1_reading.py Q7.
+
 USAGE
   python evals/diag_fact_probe.py --model_name ckpts/olmo-retrofit-cortex \
       --checkpoint cortex-pm/pm-v2capwarm-long/checkpoint_44558 $SETS \
@@ -108,9 +118,11 @@ from diag_babilong_dissect import (  # noqa: E402
     prepare_item, refuse, run_chain, score_condition, world_answer,
 )
 from read_probe import (  # noqa: E402
-    ORACLE_ROWS, ReadProbe, check_layout, chunk_classes, neutral_pool,
-    oracle_carry, print_restore, print_retain, print_summary, restore_carry,
-    retain_carry, summarize, summarize_restore, summarize_retain,
+    ORACLE_ROWS, RETAIN_WHOLE, KeepAttn, ReadProbe, check_layout, chunk_classes,
+    neutral_pool, next_read_scores, novelty_scores, oracle_carry, pair_similarity,
+    print_pairs, print_restore, print_retain, print_summary, random_scores,
+    restore_carry, retain_carry, summarize, summarize_pairs, summarize_restore,
+    summarize_retain, top_slots,
 )
 from row_anatomy import (  # noqa: E402
     WriteAttn, fact_position, group_slots, print_anatomy, summarize_anatomy,
@@ -447,6 +459,30 @@ def restore_veto(final, prov, writes, src, hidden, dual, store) -> dict:
     return out
 
 
+def keep_rules(rules: dict, e_w: list, states: list, hidden: int, W: int,
+               keep_attn, seed: int) -> dict:
+    """{name: {chunk: kept slots}} per keep rule (read_probe.top_slots).
+    read: the next chunk's attention, from keep_attn's capture of this chain,
+    attributed through each intermediate carry's provenance; novel: slot
+    movement; random: seeded."""
+    n, scores, out = len(e_w), {}, {}
+    for name, (rule, k) in rules.items():
+        if rule not in scores:
+            if rule == "novel":
+                scores[rule] = novelty_scores(e_w)
+            elif rule == "random":
+                scores[rule] = random_scores(n, W, seed)
+            else:
+                provs = []
+                for q, st in enumerate(states[:-1]):          # states[q]: forward q + 1 reads it
+                    p = provenance(st[0].detach().float().cpu()[:, :hidden], e_w[:q + 1])
+                    provs.append(list(zip(p["chunk"], p["slot"],
+                                          [c > PROV_COS for c in p["cos"]])))
+                scores[rule] = next_read_scores(keep_attn.masses(), provs, n, W)
+        out[name] = top_slots(scores[rule], k)
+    return out
+
+
 def restore_item(model, tok, it, final, writes, prov, hidden, dual, cands,
                  num_steps, ks, own_ranked, store, seed, fiw=None,
                  groups=None, retain=None) -> dict:
@@ -512,21 +548,29 @@ def restore_item(model, tok, it, final, writes, prov, hidden, dual, cands,
             "nll": gold_nll(ranked, it["gold"]),
             "top1": margins(ranked, cands, it["gold"])["top1"],
             "changed": changed, "slots": list(slots)}
-    # content-row retention: E only, Z left as the buffer stored it
+    # content-row retention: E only, Z left as the buffer stored it.  slots is
+    # one list for every chunk (a SET) or {chunk: slots} (a keep rule)
     e, sl = prov["e"], slice(0, hidden)
     natural = {e["chunk"][r] for r in range(fin.shape[0]) if bool(fin[r, sl].abs().sum() > 0)}
+    old = range(len(writes) - RETAIN_WHOLE)
     for name, slots in (retain or {}).items():
         m, info = retain_carry(fin, sl, e["chunk"], e["slot"], [w[0] for w in writes], slots)
         ranked = own_ranked if not info["changed"] else ranked_of(
             it["final_ids"], store(m[None].to(device=final.device, dtype=final.dtype)))
         held = set(info["row_chunks"])
+        keep = (lambda c: slots[c]) if isinstance(slots, dict) else (lambda c: slots)
+        picked = [0] * W
+        for c in old:
+            for s in keep(c):
+                picked[s] += 1
         out.setdefault("retain", {})[name] = {
             "nll": gold_nll(ranked, it["gold"]),
             "top1": margins(ranked, cands, it["gold"])["top1"],
             "changed": info["changed"], "fact_rows": info["row_chunks"].count(src),
             "n_chunks": len(held),
             "conflict": any(classes.get(c) == "conflict" for c in held),
-            "conflict_natural": any(classes.get(c) == "conflict" for c in natural)}
+            "conflict_natural": any(classes.get(c) == "conflict" for c in natural),
+            "fact_slots": list(keep(src)) if src in old else None, "picked": picked}
     return out
 
 
@@ -606,11 +650,36 @@ def parse_args(argv=None):
                    help="oracle retention: score the question with the fact "
                         "chunk holding exactly K of its W written rows per "
                         "channel (K >= W = the full set), e.g. 2 4 8 16")
-    p.add_argument("--retain", type=parse_slot_set, nargs="+", default=None,
-                   metavar="SET",
+    p.add_argument("--retain", type=parse_retain, nargs="+", default=None,
+                   metavar="SET|RULE:K",
                    help="with --restore: content-row retention per slot SET "
-                        "(read_probe.retain_carry), e.g. 3,4,5 3,5 0-7 3 5")
+                        "(read_probe.retain_carry), e.g. 3,4,5 3,5 0-7 3 5, or per "
+                        f"keep rule RULE:K (each older chunk keeps its top-K rows; "
+                        f"RULE one of {KEEP_RULES}), e.g. read:3 novel:3 random:3")
+    p.add_argument("--pair_sim", action="store_true",
+                   help="per item, the fact chunk's rows vs older chunks holding an "
+                        "earlier move of the same person / other people's moves "
+                        "(read_probe.pair_similarity)")
     return p.parse_args(argv)
+
+
+KEEP_RULES = ("read", "novel", "random")
+
+
+def parse_retain(spec: str):
+    """A slot SET ('3,4,5', '0-7') -> its sorted slots; a keep rule 'RULE:K'
+    -> (RULE, K)."""
+    rule, sep, k = spec.partition(":")
+    if not sep:
+        return parse_slot_set(spec)
+    if rule not in KEEP_RULES or not k.isdigit() or int(k) < 1:
+        raise argparse.ArgumentTypeError(
+            f"keep rule {spec!r}: want RULE:K, RULE in {KEEP_RULES}, K >= 1")
+    return rule, int(k)
+
+
+def retain_name(spec) -> str:
+    return f"{spec[0]}:{spec[1]}" if isinstance(spec, tuple) else ",".join(map(str, spec))
 
 
 def parse_slot_set(spec: str) -> list:
@@ -686,7 +755,14 @@ def main(argv=None) -> int:
         refuse("--restore_groups needs --restore: the groups are oracle restores")
     if args.retain and not args.restore:
         refuse("--retain needs --restore: its R needs the restore's fact-in-window score")
-    retain_sets = {",".join(map(str, s)): s for s in (args.retain or [])}
+    retain_sets = {retain_name(s): s for s in (args.retain or [])}
+    rules = {n: s for n, s in retain_sets.items() if isinstance(s, tuple)}
+    keep_attn, keep_veto = None, None
+    if any(r == "read" for r, _ in rules.values()):
+        if getattr(cortex, "write_segments", 0) or not hasattr(inner, "transformer"):
+            refuse("--retain read:K needs the attention replica on a plain causal "
+                   "model (a .transformer, no local write mask)")
+        keep_attn = KeepAttn(inner, args.T)
     wattn = None
     if args.anatomy:
         if getattr(cortex, "write_segments", 0):
@@ -720,10 +796,28 @@ def main(argv=None) -> int:
             if it["src_chunk"] is None:
                 skipped["fact_in_window"] = skipped.get("fact_in_window", 0) + 1
                 continue
+            if keep_attn is not None and keep_veto is None:
+                # capture must leave the chain as it was: one plain chain first
+                torch.manual_seed(chain_seed(args.seed, it["id"]))
+                plain = run_chain(model, it["prime_chunks"], num_steps, device, buf=buf)[-1]
             torch.manual_seed(chain_seed(args.seed, it["id"]))
             rec.reset()
-            states = run_chain(model, it["prime_chunks"], num_steps, device,
-                               buf=buf)
+            if keep_attn is not None:
+                keep_attn.reset()
+                with keep_attn:
+                    states = run_chain(model, it["prime_chunks"], num_steps, device,
+                                       buf=buf)
+                if keep_veto is None:
+                    keep_veto = float((states[-1] - plain).float().norm()
+                                      / plain.float().norm().clamp_min(1e-12))
+                    if keep_veto > 1e-4:
+                        refuse(f"keep-rule veto: the attention capture moved the "
+                               f"chain's final carry by {keep_veto:.2e} (relative)")
+                    print(f"[keep veto] captured chain vs plain chain: {keep_veto:.2e}",
+                          flush=True)
+            else:
+                states = run_chain(model, it["prime_chunks"], num_steps, device,
+                                   buf=buf)
             if getattr(cortex, "write_segments", 0) and not getattr(cortex, "_write_local_n", 0):
                 refuse("write_segments is on but no forward applied the local write "
                        "mask: the modeling file in the model dir predates "
@@ -736,9 +830,13 @@ def main(argv=None) -> int:
             e_w = [w[0] for w in rec.writes]
             z_w = [w[1] for w in rec.writes] if dual else None
             W_write = int(e_w[src].shape[0])
-            if retain_sets and max(max(s) for s in retain_sets.values()) >= W_write:
+            fixed = [s for s in retain_sets.values() if not isinstance(s, tuple)]
+            if fixed and max(max(s) for s in fixed) >= W_write:
                 refuse(f"--retain {list(retain_sets)} names a slot outside the "
                        f"{W_write}-row write")
+            if any(k >= W_write for _, k in rules.values()):
+                refuse(f"--retain {list(rules)}: K must be under the {W_write}-row "
+                       f"write (K = W keeps every row: plain FIFO)")
             chunk_ids = it["prime_chunks"][src][0]
             fpos = fact_position(it, src, int(chunk_ids.numel()), n_seg)
             feats["text_bag"].append(wte[chunk_ids.to(wte.device)].detach()
@@ -792,12 +890,31 @@ def main(argv=None) -> int:
                                                   hidden, dual, store)
                 groups = dict((group_slots(W_write, n_seg, n_glob, fpos["seg"]) or {})
                               if args.restore_groups else {})
-                groups.update({f"set:{n}": s for n, s in retain_sets.items()})
+                # a keep rule picks per chunk: this item's picks, and the fact
+                # chunk's alone as its restore group (none when unscored)
+                keep_of = keep_rules(rules, e_w, states, hidden, W_write,
+                                     keep_attn, chain_seed(args.seed, it["id"]) + 1)
+                retain = {n: keep_of.get(n, s) for n, s in retain_sets.items()}
+                groups.update({f"set:{n}": (s[src] if isinstance(s, dict) else s)
+                               for n, s in retain.items()
+                               if not isinstance(s, dict) or s.get(src)})
                 rs = restore_item(model, tok, it, final, rec.writes, prov, hidden,
                                   dual, cands_by_len[L], num_steps, args.restore,
                                   own, store, chain_seed(args.seed, it["id"]),
                                   fiw=((rp or {}).get("nll") or {}).get("fiw"),
-                                  groups=groups or None, retain=retain_sets or None)
+                                  groups=groups or None, retain=retain or None)
+            pairs = None
+            if args.pair_sim:
+                places = {}
+                for f, span in zip(it["facts"], it["fact_chunks"]):
+                    for c in set(span):
+                        if f.kind == "move" and c >= 0:
+                            places.setdefault(c, set()).add(f.target.lower())
+                pairs = pair_similarity(
+                    e_w, chunk_classes(it["facts"], it["fact_chunks"], src, it["entity"]),
+                    src, places, it["gold"])
+                for p in pairs:
+                    p["cos"] = [round(v, 4) for v in p["cos"]]
             anat = None
             if args.anatomy:
                 anat = {"e": within_write(e_w[src])}
@@ -824,7 +941,8 @@ def main(argv=None) -> int:
                 "own_nll": gold_nll(own, it["gold"]), "read_probe": rp,
                 "fact_seg": fpos["seg"], "fact_frac": fpos["frac"],
                 "fact_tokens": fpos["tokens"], "chunk_len": int(chunk_ids.numel()),
-                "anatomy": anat, "restore": rs, "_final": final.detach().cpu(), "_final_ids": it["final_ids"]})
+                "anatomy": anat, "restore": rs, "pairs": pairs,
+                "_final": final.detach().cpu(), "_final_ids": it["final_ids"]})
             n_ok += 1
         print(f"[{L}] {n_ok} items  ({time.time() - t0:.0f}s)", flush=True)
 
@@ -962,6 +1080,9 @@ def main(argv=None) -> int:
         res["restore"]["vetoes"] = restore_vetoes
     if args.retain:
         res["retain"] = summarize_retain(items, dist_band, args.boot, args.seed, W_write)
+        res["retain"]["keep_veto"] = keep_veto
+    if args.pair_sim:
+        res["pairs"] = summarize_pairs(items)
     if args.anatomy:
         res["anatomy"] = summarize_anatomy(items, dist_band, slot_correct, n_seg, n_glob,
                                            W_write, args.boot, args.seed)
@@ -999,6 +1120,8 @@ def main(argv=None) -> int:
         print_restore(res["restore"])
     if args.retain:
         print_retain(res["retain"])
+    if args.pair_sim:
+        print_pairs(res["pairs"])
     if args.anatomy:
         print_anatomy(res["anatomy"])
     print(f"-> {out_dir}  ({time.time() - t0:.0f}s)")

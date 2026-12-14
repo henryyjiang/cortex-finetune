@@ -70,6 +70,15 @@ the ranked answer, the benchmark's own scoring path and seed):
               fact chunk (a restore group "set:SET"), and each item records
               how many parsed facts its fact chunk holds (src_facts): do the
               few content slots CROWD when a chunk carries more facts?
+  KEEP RULES  (--retain RULE:K, 2026-12-14) RETAIN with the slots FOUND, not
+              given: each older chunk keeps its own top-K rows by a score
+              (top_slots).  read = attention the row drew from the next chunk's
+              tokens (KeepAttn, next_read_scores); novel = how far the slot
+              moved from the previous chunk (novelty_scores); random = the
+              baseline.  pair_similarity (--pair_sim) asks whether the fact
+              chunk's rows sit closer to an earlier move of the same person
+              than to other people's moves: the premise of a buffer that
+              overwrites a stale fact with its update.
   R           read recovery, read_fix_plan_20261116.md's yardstick:
                 R(X) = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]
               as a ratio of item MEANS (per-item ratios explode when the
@@ -213,14 +222,16 @@ def restore_carry(final: torch.Tensor, channels: list, src: int, keep_slots: lis
 
 
 def retain_carry(final: torch.Tensor, sl: slice, row_chunk: list, row_slot: list,
-                 writes: list, keep_slots: list, whole: int = RETAIN_WHOLE):
+                 writes: list, keep_slots, whole: int = RETAIN_WHOLE):
     """Oracle content-row retention on ONE channel.  final [R, D*] (one item);
     row_chunk / row_slot from provenance; writes[c] = chunk c's RAW [W, d] write.
 
     The carry a buffer would hold that keeps the newest `whole` chunks whole
     and, of older chunks, gives up every row outside `keep_slots` before any
-    row inside, oldest first.  Rank: the whole chunks' rows, then keep-set rows
-    newest chunk first, then the other rows newest first; the target is the top
+    row inside, oldest first.  keep_slots: one slot list for every chunk, or
+    {chunk: slots} (a keep rule that picks per chunk; only older chunks need
+    an entry).  Rank: the whole chunks' rows, then keep-set rows newest chunk
+    first, then the other rows newest first; the target is the top
     n of that rank, n = the carry's written rows (row count fixed, as in
     restore_carry).  Target rows already there stay put; missing ones overwrite
     the non-target rows, lowest row first.  Unwritten (zero) rows stay zero.
@@ -228,14 +239,19 @@ def retain_carry(final: torch.Tensor, sl: slice, row_chunk: list, row_slot: list
     Returns (carry, {"changed": rows overwritten, "row_chunks": source chunk of
     each written row afterwards})."""
     W = int(writes[0].shape[0])
-    keep = list(dict.fromkeys(int(s) for s in keep_slots))
-    if not keep or not all(0 <= s < W for s in keep):
-        raise ValueError(f"keep_slots {keep_slots} are not slots of a {W}-row write")
     newest = range(len(writes) - 1, -1, -1)
     old = newest[whole:]
+    per = isinstance(keep_slots, dict)
+    keep = {}
+    for c in old:
+        k = keep_slots[c] if per else keep_slots
+        keep[c] = list(dict.fromkeys(int(s) for s in k))
+        # a rule may keep nothing of a chunk it could not score; a SET may not be empty
+        if (not keep[c] and not per) or not all(0 <= s < W for s in keep[c]):
+            raise ValueError(f"keep_slots {k} (chunk {c}) are not slots of a {W}-row write")
     rank = [(c, s) for c in newest[:whole] for s in range(W)]
-    rank += [(c, s) for c in old for s in keep]
-    rank += [(c, s) for c in old for s in range(W) if s not in keep]
+    rank += [(c, s) for c in old for s in keep[c]]
+    rank += [(c, s) for c in old for s in range(W) if s not in keep[c]]
     written = [r for r in range(final.shape[0]) if bool(final[r, sl].abs().sum() > 0)]
     target = rank[:len(written)]
     have = {(row_chunk[r], row_slot[r]) for r in written}
@@ -249,6 +265,87 @@ def retain_carry(final: torch.Tensor, sl: slice, row_chunk: list, row_slot: list
         out[r, sl] = writes[c][s].to(out.dtype)
         src[r] = c
     return out, {"changed": len(free), "row_chunks": [src[r] for r in written]}
+
+
+# Automatic keep rules (--retain RULE:K, 2026-12-14).  Each scores every row
+# of every chunk without being told which slots hold content; a chunk keeps its
+# top-K rows (retain_carry with a per-chunk keep).  Scores are lists [n][W];
+# None marks a row the rule cannot score (ranked last).
+
+def top_slots(scores: list, k: int) -> dict:
+    """{chunk: its k best-scored slots}; ties go to the lower slot, unscored
+    (None) rows last.  A chunk with no scored row gets []."""
+    out = {}
+    for c, row in enumerate(scores):
+        if row is None or all(v is None for v in row):
+            out[c] = []
+            continue
+        order = sorted(range(len(row)), key=lambda s: (row[s] is None,
+                                                       -(row[s] or 0.0), s))
+        out[c] = sorted(order[:k])
+    return out
+
+
+def novelty_scores(writes: list) -> list:
+    """1 - cos(chunk c's slot s, chunk c-1's slot s) on the raw writes: how far
+    a slot moved from the previous chunk.  A slot that ignores its chunk writes
+    about the same row every time; one that holds the chunk's content moves.
+    Chunk 0 compares with chunk 1; a one-chunk chain scores 0."""
+    n = len(writes)
+    if n < 2:
+        return [[0.0] * int(writes[0].shape[0])] if n else []
+    W = [F.normalize(w.float(), dim=-1) for w in writes]
+    return [(1.0 - (W[c] * W[c - 1 if c else 1]).sum(-1)).tolist() for c in range(n)]
+
+
+def random_scores(n: int, W: int, seed: int) -> list:
+    """Seeded uniform scores: the no-information baseline."""
+    g = torch.Generator().manual_seed(int(seed))
+    return torch.rand(n, W, generator=g).tolist()
+
+
+def next_read_scores(col_mass: list, prov: list, n: int, W: int) -> list:
+    """Read attention each row drew from the NEXT chunk's tokens: the one read
+    every row of a chunk gets while the whole chunk is still in the carry, and
+    one a buffer has before it must evict any of them (H2O's heavy-hitter
+    signal, restricted to that read).  col_mass[q]: E-column mass in chunk q's
+    forward, one per row of the carry it read (states[q-1]).  prov[q]: that
+    carry's provenance, (chunk, slot, valid) per row.  Chunk c's rows are
+    scored from forward c + 1; the newest chunk has no next read (None row);
+    a row the buffer did not keep is None."""
+    out = [[None] * W for _ in range(n)]
+    for q in range(1, min(len(col_mass), n)):
+        mass, rows = col_mass[q], prov[q - 1]
+        if len(mass) != len(rows):
+            raise ValueError(f"forward {q}: {len(mass)} E columns for a "
+                             f"{len(rows)}-row carry")
+        for m, (c, s, ok) in zip(mass, rows):
+            if ok and c == q - 1:
+                out[c][s] = float(m)
+    out[n - 1] = None
+    return out
+
+
+def pair_similarity(writes: list, classes: dict, src: int, places: dict,
+                    gold: str) -> list:
+    """Is the fact chunk's write closer to an EARLIER move of the same person
+    (a 'conflict' chunk) than to other people's moves ('distract') or to
+    chunks with no fact ('neutral')?  Per older chunk: the centred cosine of
+    each slot's row with the fact chunk's same slot (centred on the item's
+    per-slot mean over all its chunks, so the slot's constant part does not
+    count), the gap in chunks, and whether that chunk also names the fact's
+    room (a room match would confound person with place).  A buffer that
+    overwrites a stale fact needs the conflict chunk to be the MOST similar
+    of all of them."""
+    X = torch.stack([w.float() for w in writes])            # [n, W, d]
+    X = F.normalize(X - X.mean(0, keepdim=True), dim=-1)
+    out = []
+    for c in range(src):
+        kind = classes.get(c, "neutral")
+        out.append({"chunk": c, "class": kind, "gap": src - c,
+                    "same_room": gold.lower() in places.get(c, set()),
+                    "cos": (X[src] * X[c]).sum(-1).tolist()})
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -750,8 +847,15 @@ def summarize_retain(items, band_of, n_boot: int, seed: int, W: int) -> dict:
                         for b in BANDS}}
     stale = {"natural": _mean([float(it["restore"]["retain"][names[0]]["conflict_natural"])
                                for it in base]) if names else None}
-    crowd = {}
+    crowd, picks = {}, {}
     for n in names:
+        # which slots the keep set held, over every older chunk (a rule picks
+        # per chunk; a fixed SET always holds the same ones)
+        tot = [0] * W
+        for it in base:
+            for s, k in enumerate(it["restore"]["retain"][n].get("picked") or []):
+                tot[s] += k
+        picks[n] = [round(t / max(sum(tot), 1), 3) for t in tot] if sum(tot) else None
         rows[n] = {b: _mean([it["restore"]["retain"][n]["fact_rows"] for it in in_band(b)])
                    for b in BANDS}
         stale[n] = _mean([float(it["restore"]["retain"][n]["conflict"]) for it in base])
@@ -761,7 +865,8 @@ def summarize_retain(items, band_of, n_boot: int, seed: int, W: int) -> dict:
             crowd[n][q] = {"n": len(sel), "set": R(sel, f"set {n}")["R"],
                            "full": R(sel, "full")["R"]}
     return {"n_items": len(base), "W": W, "whole": RETAIN_WHOLE, "sets": names,
-            "R": tab, "fact_rows": rows, "stale_share": stale, "crowding": crowd}
+            "R": tab, "fact_rows": rows, "stale_share": stale, "crowding": crowd,
+            "slot_share": picks}
 
 
 def print_retain(rs: dict) -> None:
@@ -784,6 +889,37 @@ def print_retain(rs: dict) -> None:
     for n, by in rs["crowding"].items():
         print(f"    {n:10s} " + "   ".join(
             f"{q} facts: {f(c['set'])} / {f(c['full'])} (n={c['n']})" for q, c in by.items()))
+    print("  share of kept rows per slot, older chunks (slots 0..W-1):")
+    for n, sh in (rs.get("slot_share") or {}).items():
+        if sh:
+            print(f"    {n:10s} " + " ".join(f"{v:.2f}" for v in sh))
+
+
+def summarize_pairs(items) -> dict:
+    """Per slot, the mean centred cosine of the fact chunk's row with an older
+    chunk's, for earlier moves of the same person ('conflict') vs other
+    people's ('distract'), room-matched chunks left out.  Descriptive; the
+    pre-registered verdict is tools/stage1_reading.py Q7b."""
+    kinds = ("conflict", "distract", "neutral")
+    acc, gaps = {k: [] for k in kinds}, {k: [] for k in kinds}
+    for it in items:
+        for p in it.get("pairs") or []:
+            if not p["same_room"]:
+                acc[p["class"]].append(p["cos"])
+                gaps[p["class"]].append(p["gap"])
+    out = {"n_pairs": {k: len(v) for k, v in acc.items()},
+           "mean_gap": {k: _mean(v) for k, v in gaps.items()}}
+    for k, v in acc.items():
+        out[k] = [_mean([c[s] for c in v]) for s in range(len(v[0]))] if v else None
+    return out
+
+
+def print_pairs(ps: dict) -> None:
+    print(f"\n== same-person similarity: older chunks vs the fact chunk, "
+          f"room-matched left out; pairs {ps['n_pairs']}, mean gap {ps['mean_gap']} ==")
+    for k in ("conflict", "distract", "neutral"):
+        if ps[k]:
+            print(f"  {k:9s} centred cos by slot: " + " ".join(f"{v:+.2f}" for v in ps[k]))
 
 
 # ---------------------------------------------------------------------------
@@ -852,6 +988,34 @@ class ReadProbe(AttnProbe):
                 rec[ch] = {**fact_lift(P[:, qi], lay[ch], cols),
                            "keys": key_cos(k, lay[ch], cols)}
         self.rec[self.label(blk)] = rec
+
+
+class KeepAttn(ReadProbe):
+    """Wraps a CHAIN (run_chain), not a scoring forward: per chained forward,
+    the attention mass the real tokens put on each E carry column, summed
+    over heads, queries and every block.  Outputs come from the module's own
+    SDPA call (capture only), so the chain is unchanged.  col_mass[q] is
+    forward q's [nE] list; forward 0 reads no carry."""
+
+    def __init__(self, inner, T: int):
+        super().__init__(inner, T)
+        self.capture_A = True
+        self.reset()
+
+    def reset(self):
+        self.col_mass = []
+
+    def _on_forward_start(self, x):
+        super()._on_forward_start(x)
+        self.col_mass.append(torch.zeros(self.lay["nE"], dtype=torch.float64))
+
+    def add_read(self, blk, P, lay, ctx):
+        (r0, r1), (e0, e1) = lay["real"], lay["E"]
+        if e1 > e0:
+            self.col_mass[-1] += P[:, r0:r1, e0:e1].double().sum((0, 1)).cpu()
+
+    def masses(self) -> list:
+        return [m.tolist() for m in self.col_mass]
 
 
 def check_layout(model, cortex, prompt_ids, m_cross, forward: Callable,
