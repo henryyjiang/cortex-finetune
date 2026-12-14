@@ -688,3 +688,22 @@ def test_readout_keeprules_branch_runs_before_the_gate_battery():
     blk = r[i:r.index("fi", r.index("exit $RC_ALL", i))]
     assert "--restore 16 --retain ${KEEP_RULES:-3,4,5 read:3 novel:3 random:3}" in blk
     assert "--pair_sim" in blk and '"$RES/keeprules"' in blk
+
+
+def test_readout_transfer_branch_pairs_carry_with_no_carry_on_both_models():
+    r = open(os.path.join(REPO, "pace/pm_limb_readout.sbatch"), encoding="utf-8").read()
+    i = r.index('if [ "${TRANSFER:-}" = "1" ]')
+    assert i < r.index('if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]')   # [11] reaches it
+    blk = r[i:r.index("\nfi\n", r.index("(TRANSFER) finished", i))]
+    assert "v2capwarm|babi) ;;" in blk
+    assert "--length_buckets 0 --max_examples 100 --num_chunks 0" in blk     # in view: one window
+    assert 'qa1 qa2 qa3 qa4 qa5 qa6 qa7 qa8 qa9 qa10' in blk
+    assert 'NC="--no_carry"' in blk and '--out_dir "$TR/$COND/$SRC"' in blk
+    assert "--num_chunks 8 $BL $NC" in blk and "--rank_answers --pmi" in blk
+
+
+def test_every_task_the_transfer_readout_runs_has_demos():
+    sys.path.insert(0, os.path.join(REPO, "evals"))
+    from eval_babilong import TASK_DEMOS, build_suffix
+    for t in [f"qa{i}" for i in range(1, 11)]:
+        assert len(TASK_DEMOS[t]) == 2 and build_suffix(t, "Q?").count("Example:") == 2

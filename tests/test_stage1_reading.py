@@ -205,3 +205,101 @@ def test_q7b_flags_recency_and_needs_enough_items():
     assert r["recency"] == 1.0 and r["recency_flag"]
     small = dict(list(_with_pairs(_items(0.1, seed=1), 0.6, 0.1, seed=1).items())[:20])
     assert s1.q7b(small)["verdict"].startswith("n/a")
+
+
+# ---- Q8: transfer to held-out bAbI tasks -----------------------------------
+
+import json  # noqa: E402
+import math  # noqa: E402
+
+
+def _r(task, bucket, row, p, p_nc=None, n_prime=0):
+    """A record whose gold 'a' holds probability p among 4 candidates."""
+    nll = lambda q: [-math.log(q)] + [-math.log((1 - q) / 3)] * 3  # noqa: E731
+    r = {"id": f"{task}/{bucket}/{row}", "task": task, "bucket": bucket, "gold": "a",
+         "candidates": ["a", "b", "c", "d"], "cand_nll": nll(p), "n_prime_chunks": n_prime}
+    if p_nc is not None:
+        r["cand_nll_nocontext"] = nll(p_nc)
+    return r
+
+
+def _model(carry_p, story_p=0.6, n=60, seed=0, n_prime=0):
+    """carry_p[task] = (p carry, p no carry) at 1k-8k (default chance both);
+    story_p: p(gold) in view at 0k (no story: chance)."""
+    rng = random.Random(seed)
+    clamp = lambda p: min(0.95, max(0.05, p))  # noqa: E731
+    out = {"inview": {}, "carry": {}, "nocarry": {}}
+    for t in s1.TRAINED + s1.HELD:
+        sp = story_p.get(t, 0.25) if isinstance(story_p, dict) else story_p
+        for i in range(n):
+            r = _r(t, "0k", i, clamp(sp + rng.gauss(0, 0.05)), p_nc=0.25, n_prime=n_prime)
+            out["inview"][r["id"]] = r
+        pc, pn = carry_p.get(t, (0.25, 0.25))
+        for L in s1.LENGTHS:
+            for i in range(n):
+                e = rng.gauss(0, 0.05)
+                a, b = _r(t, L, i, clamp(pc + e)), _r(t, L, i, clamp(pn + e))
+                out["carry"][a["id"]], out["nocarry"][b["id"]] = a, b
+    return out
+
+
+def _carry(trained, held):
+    return {**{t: trained for t in s1.TRAINED}, **{t: held for t in s1.HELD}}
+
+
+def test_cand_L_is_chance_at_uniform_and_none_without_the_gold():
+    assert abs(s1.cand_L(_r("qa4", "1k", 0, 0.25)) - math.log(4)) < 1e-9
+    assert s1.cand_L(_r("qa4", "1k", 0, 0.9)) < 0.11
+    assert s1.top1(_r("qa4", "1k", 0, 0.9)) == 1.0 and s1.top1(_r("qa4", "1k", 0, 0.1)) == 0.0
+    bad = _r("qa4", "1k", 0, 0.5)
+    bad["gold"] = "z"
+    assert s1.cand_L(bad) is None and s1.top1(bad) is None
+
+
+def test_held_out_gain_beyond_the_reference_is_learned_transfer():
+    fb = _model(_carry((0.5, 0.3), (0.5, 0.3)))
+    v2 = _model(_carry((0.3, 0.3), (0.3, 0.3)), seed=1)
+    r = s1.q8(fb, v2)
+    assert r["usable"] == list(s1.HELD)
+    assert r["verdict"] == "TRANSFER (LEARNED)" and r["next"].startswith("problem 4")
+    assert r["learned"][1] > 0 and r["trained"][1] > 0
+
+
+def test_the_same_gain_before_babi_is_already_there():
+    fb = _model(_carry((0.5, 0.3), (0.5, 0.3)))
+    assert s1.q8(fb, _model(_carry((0.5, 0.3), (0.5, 0.3)), seed=1))["verdict"] == "TRANSFER (ALREADY THERE)"
+    assert s1.q8(fb)["verdict"] == "TRANSFER (no v2 reference: learned n/a)"
+
+
+def test_no_gain_hurts_and_a_dead_control():
+    assert s1.q8(_model(_carry((0.5, 0.3), (0.3, 0.3))))["verdict"] == "NO TRANSFER"
+    assert s1.q8(_model(_carry((0.5, 0.3), (0.2, 0.3))))["verdict"] == "CARRY HURTS"
+    assert s1.q8(_model(_carry((0.3, 0.3), (0.5, 0.3))))["verdict"] == "INSTRUMENT FAILS"
+
+
+def test_a_task_the_model_cannot_do_in_view_is_not_usable():
+    story = {**{t: 0.6 for t in s1.TRAINED}, **{t: 0.25 for t in s1.HELD}}
+    r = s1.q8(_model(_carry((0.5, 0.3), (0.5, 0.3)), story_p=story))
+    assert r["usable"] == [] and r["verdict"] == "NO USABLE TASK"
+    # stories that did not fit the window are not in view, however good
+    r = s1.q8(_model(_carry((0.5, 0.3), (0.5, 0.3)), n_prime=1))
+    assert r["usable"] == [] and r["tasks"]["qa4"]["n_fit"] == 0
+
+
+def test_a_small_held_out_gain_is_weak():
+    r = s1.q8(_model(_carry((0.7, 0.3), (0.35, 0.3))))
+    assert r["verdict"].startswith("TRANSFER") and r["verdict"].endswith(", WEAK")
+
+
+def test_q8_cli_reads_the_readout_layout(tmp_path, capsys, monkeypatch):
+    for name, seed in (("fb", 0), ("v2", 1)):
+        m = _model(_carry((0.5, 0.3), (0.5, 0.3)), seed=seed)
+        for sub, recs in (("inview", m["inview"]), ("carry/b1k", m["carry"]), ("nocarry/b1k", m["nocarry"])):
+            d = tmp_path / name / sub
+            d.mkdir(parents=True)
+            (d / "records.jsonl").write_text("\n".join(json.dumps(r) for r in recs.values()) + "\n")
+    monkeypatch.setattr(sys, "argv", ["x", "--transfer", str(tmp_path / "fb"),
+                                      "--transfer_ref", str(tmp_path / "v2")])
+    assert s1.main() == 0
+    out = capsys.readouterr().out
+    assert "-> TRANSFER (ALREADY THERE)" in out and "qa10" in out

@@ -61,6 +61,36 @@ TASK_DEMOS = {
              "Where was the milk before the garden?", "bedroom"),
             ("John took the football. John journeyed to the hallway. John went to the office.",
              "Where was the football before the office?", "hallway")],
+    # qa4-qa10 (2026-12-14, the transfer read-out): made up in bAbI's own
+    # wording and answer format (BABILong 0k checked), no test row copied.
+    "qa4": [("The kitchen is north of the hallway. The office is west of the kitchen.",
+             "What is north of the hallway?", "kitchen"),
+            ("The garden is south of the bedroom. The bathroom is east of the garden.",
+             "What is the garden south of?", "bedroom")],
+    "qa5": [("Mary picked up the apple there. Mary gave the apple to Jeff. Bill went to the office.",
+             "Who did Mary give the apple to?", "Jeff"),
+            ("Fred took the milk there. Fred handed the milk to Bill. Jeff moved to the garden.",
+             "What did Fred give to Bill?", "milk")],
+    "qa6": [("John went to the office. Mary moved to the garden.",
+             "Is John in the office?", "yes"),
+            ("Daniel travelled to the kitchen. Daniel journeyed to the hallway.",
+             "Is Daniel in the kitchen?", "no")],
+    "qa7": [("Mary got the apple there. Mary took the milk there.",
+             "How many objects is Mary carrying?", "two"),
+            ("John picked up the football there. John dropped the football.",
+             "How many objects is John carrying?", "none")],
+    "qa8": [("Daniel grabbed the milk there. Daniel went to the garden.",
+             "What is Daniel carrying?", "milk"),
+            ("Sandra picked up the football there. Sandra put down the football.",
+             "What is Sandra carrying?", "nothing")],
+    "qa9": [("Mary is in the kitchen. Mary is no longer in the kitchen.",
+             "Is Mary in the kitchen?", "no"),
+            ("John is not in the garden. Daniel journeyed to the bathroom.",
+             "Is Daniel in the bathroom?", "yes")],
+    "qa10": [("Fred is either in the school or the park. Bill went to the kitchen.",
+              "Is Fred in the park?", "maybe"),
+             ("Julie travelled to the office. Bill is either in the cinema or the bedroom.",
+              "Is Julie in the office?", "yes")],
 }
 
 
@@ -95,11 +125,11 @@ def parse_args() -> argparse.Namespace:
                    help="Recurrence depth at eval (None = use checkpoint mean_recurrence)")
     p.add_argument("--tasks",         nargs="+", default=["qa1", "qa2", "qa3"],
                    choices=[f"qa{i}" for i in range(1, 21)],
-                   help="BABILong tasks. Only qa1-qa3 have few-shot demos "
-                        "here; qa4+ get the instruction alone (build_suffix "
-                        "falls back to no demos), which is a DIFFERENT prompt "
-                        "regime -- do not pool qa4+ with qa1-qa3 unless demos "
-                        "have been added for them.")
+                   help="BABILong tasks. qa1-qa10 have few-shot demos "
+                        "(qa4-qa10 since 2026-12-14; any earlier qa4+ run had "
+                        "none). qa11+ get the instruction alone (build_suffix "
+                        "falls back to no demos), a DIFFERENT prompt regime: "
+                        "do not pool them with qa1-qa10.")
     p.add_argument("--seq_len",       type=int, default=2048)
     p.add_argument("--max_new_tokens", type=int, default=12,
                    help="Greedy tokens generated for the answer (containment-scored)")

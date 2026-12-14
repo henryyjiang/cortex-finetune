@@ -143,11 +143,52 @@ not run.
             has to learn which fact is newer (an age signal), trained.
 
   python tools/stage1_reading.py --keeprules eval_results/pm/limbs/pm-babi-fb/keeprules
+
+Q8 (2026-12-14, written before any of its results; plan problem 4, transfer).
+Phase 1 read transfer off qa3 and LongMemEval, and both are floors (qa3 below
+chance in every arm, LME ~7% in both), so "no transfer" was never measured.
+TRANSFER=1 read-out, run on babi-fb@48558 and on v2capwarm@40146 (no bAbI
+training yet): the limb's pack was qa1/qa2 only, so qa3-qa10 are held out.
+Every number is the candidate-normalised gold NLL of a record,
+  L = -log( p(gold) / sum over the cell's candidates p(c) )   (nats; chance log|C|)
+which a carry that shifts every candidate alike cannot move.
+
+  in view   0k, the whole story in one 512 window (records with no priming
+            chunk; at least FIT_MIN of them), fb: story effect S = L(no story)
+            - L(story), paired.  A held-out task is USABLE when S has its CI
+            above 0: the model reads that task when it can see it.
+  gain      1k-8k, G = L(no_carry) - L(carry) per item, same weights, same
+            final window (8 x 512).  Pooled = the mean of per-task means (each
+            task weighs the same), normal CI, items independent within task.
+  control   fb's pooled G on qa1 qa2 (trained) must have its CI above 0, else
+            INSTRUMENT FAILS: the carry shows no gain here even where it trained.
+  verdict   no usable held-out task -> NO USABLE TASK.  fb's pooled G on the
+            usable held-out tasks: CI above 0 and G_fb - G_v2 (same items)
+            CI above 0 -> TRANSFER (LEARNED); CI above 0 only -> TRANSFER
+            (ALREADY THERE: the carry helps them no more than before bAbI);
+            CI below 0 -> CARRY HURTS; else NO TRANSFER.  A transfer is marked
+            WEAK when the held-out share (mean of G_t / S_t) is under
+            WEAK_SHARE x the trained share.  Without the v2 dir the learned
+            test is n/a and the verdict says so.
+  reported  per task: n fit, S, rank top-1 in view vs chance, G and top-1
+            carry - no_carry for fb and v2, G_fb - G_v2, G/S; pooled held-out G
+            per length.
+  next      LEARNED -> problem 4 was the measurement: report the held-out tasks.
+            ALREADY THERE -> the carry reads tasks it never trained on, and bAbI
+            training added only to qa1/qa2.  NO TRANSFER / HURTS -> the read
+            learned the qa1/qa2 format: a mixed memory-task limb with a held-out
+            family (its own pre-registration).  NO USABLE TASK -> tasks this
+            model can do in view first (synthetic key-value recall).
+
+  python tools/stage1_reading.py --transfer eval_results/pm/limbs/pm-babi-fb/transfer \\
+      --transfer_ref eval_results/pm/limbs/pm-v2capwarm/transfer
 """
 from __future__ import annotations
 
 import argparse
+import glob
 import json
+import math
 import os
 import random
 
@@ -158,6 +199,8 @@ REF, Q6_R_REF, REPRO_TOL = "3,4,5", 0.308, 0.02   # Q7a: the reference must repr
 REF_SHARE = 0.8          # Q7a: a rule must reach this share of the reference's R 5-8
 RANDOM = "random:3"
 SIM_SLOTS, PAIR_MIN_N = (3, 4, 5), 30             # Q7b
+TRAINED, HELD = ("qa1", "qa2"), tuple(f"qa{i}" for i in range(3, 11))   # Q8
+LENGTHS, FIT_MIN, WEAK_SHARE = ("1k", "2k", "4k", "8k"), 30, 0.5
 FAR, NEAR = range(5, 8), range(1, 8)
 N_BOOT, SEED = 2000, 0
 
@@ -458,6 +501,144 @@ def q7b(items: dict) -> dict:
             "recency": rec, "recency_flag": top1 <= rec + 0.05, "verdict": v}
 
 
+def load_records(path: str) -> dict:
+    """id -> record, from every eval_babilong records.jsonl under path."""
+    out = {}
+    for f in sorted(glob.glob(os.path.join(path, "**", "records.jsonl"), recursive=True)):
+        with open(f, encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip():
+                    r = json.loads(line)
+                    out[r["id"]] = r
+    return out
+
+
+def _gold(r: dict, key: str):
+    c, nll = r.get("candidates") or [], r.get(key)
+    g = str(r.get("gold", "")).strip().lower()
+    ix = [i for i, x in enumerate(c) if str(x).strip().lower() == g]
+    return (ix[0], nll) if ix and nll and len(nll) == len(c) else (None, None)
+
+
+def cand_L(r: dict, key: str = "cand_nll"):
+    """-log of the gold's share of the candidates' probability (nats); None if unscorable."""
+    i, nll = _gold(r, key)
+    if i is None:
+        return None
+    m = min(nll)
+    return nll[i] - m + math.log(sum(math.exp(m - v) for v in nll))
+
+
+def top1(r: dict, key: str = "cand_nll"):
+    i, nll = _gold(r, key)
+    return None if i is None else float(nll[i] == min(nll))
+
+
+def _mean(xs):
+    xs = [x for x in xs if x is not None]
+    return sum(xs) / len(xs) if xs else None
+
+
+def mean_ci(groups: dict):
+    """Mean of per-group means, normal 95% CI, items independent within a group: (pt, lo, hi, n)."""
+    gs = [g for g in groups.values() if len(g) >= 2]
+    if not gs:
+        return None, None, None, 0
+    mus = [sum(g) / len(g) for g in gs]
+    var = sum(sum((x - m) ** 2 for x in g) / (len(g) - 1) / len(g) for g, m in zip(gs, mus))
+    mu, h = sum(mus) / len(gs), 1.96 * math.sqrt(var) / len(gs)
+    return mu, mu - h, mu + h, sum(len(g) for g in gs)
+
+
+def inview(recs: dict) -> dict:
+    """Per task at 0k, the records whose whole story fit the window: story effect S, top-1."""
+    out = {}
+    for t in TRAINED + HELD:
+        rows = [r for r in recs.values() if r.get("task") == t and r.get("bucket") == "0k"]
+        fit = [r for r in rows if r.get("n_prime_chunks") == 0]
+        s = [b - a for a, b in ((cand_L(r), cand_L(r, "cand_nll_nocontext")) for r in fit)
+             if a is not None and b is not None]
+        S = mean_ci({t: s})
+        out[t] = {"n": len(rows), "n_fit": len(fit), "S": S,
+                  "top1": _mean(top1(r) for r in fit),
+                  "chance": _mean(1 / len(r["candidates"]) for r in fit if r.get("candidates")),
+                  "usable": len(s) >= FIT_MIN and S[1] is not None and S[1] > 0}
+    return out
+
+
+def gains(carry: dict, nocarry: dict) -> dict:
+    """task -> {id: (G, top-1 carry - no_carry, bucket)} at 1k-8k, both conditions scorable."""
+    out = {}
+    for i, r in carry.items():
+        o = nocarry.get(i)
+        if o is None or r.get("bucket") not in LENGTHS:
+            continue
+        a, b = cand_L(r), cand_L(o)
+        if a is not None and b is not None:
+            out.setdefault(r["task"], {})[i] = (b - a, top1(r) - top1(o), r["bucket"])
+    return out
+
+
+Q8_NEXT = {
+    "TRANSFER (LEARNED)": "problem 4 was the measurement (qa3/LME are floors): report the held-out tasks",
+    "TRANSFER (ALREADY THERE)": "the carry reads tasks it never trained on; bAbI training added only to qa1/qa2",
+    "NO TRANSFER": "the read learned the qa1/qa2 format: a mixed memory-task limb with a held-out family",
+    "CARRY HURTS": "the read learned the qa1/qa2 format: a mixed memory-task limb with a held-out family",
+    "NO USABLE TASK": "tasks this model can do in view first (synthetic key-value recall)",
+    "INSTRUMENT FAILS": "no carry gain at 1k-8k even on qa1/qa2: transfer cannot be read on BABILong here",
+}
+
+
+def q8(fb: dict, ref: dict | None = None) -> dict:
+    """fb / ref: {'inview', 'carry', 'nocarry'} -> load_records dicts (ref = v2capwarm)."""
+    iv, gf = inview(fb["inview"]), gains(fb["carry"], fb["nocarry"])
+    gr = gains(ref["carry"], ref["nocarry"]) if ref else {}
+    ivr = inview(ref["inview"]) if ref else {}
+    usable = [t for t in HELD if iv[t]["usable"]]
+
+    def G(g, ts, bucket=None):
+        return mean_ci({t: [v[0] for v in g.get(t, {}).values() if bucket in (None, v[2])] for t in ts})
+
+    def learned(ts):
+        return mean_ci({t: [v[0] - gr[t][i][0] for i, v in gf.get(t, {}).items() if i in gr.get(t, {})]
+                        for t in ts})
+
+    tasks = {}
+    for t in TRAINED + HELD:
+        g, S = G(gf, [t]), iv[t]["S"][0]
+        tasks[t] = {**iv[t], "G_fb": g, "top1_fb": _mean(v[1] for v in gf.get(t, {}).values()),
+                    "G_v2": G(gr, [t]) if ref else None,
+                    "top1_v2": _mean(v[1] for v in gr.get(t, {}).values()) if ref else None,
+                    "fb_minus_v2": learned([t]) if ref else None,
+                    "inview_v2": ivr.get(t),
+                    "share": g[0] / S if g[0] is not None and S and S > 0 else None}
+    trained, held = G(gf, TRAINED), G(gf, usable)
+    lrn = learned(usable) if ref and usable else (None, None, None, 0)
+    share_tr = _mean(tasks[t]["share"] for t in TRAINED)
+    share_held = _mean(tasks[t]["share"] for t in usable)
+    if trained[1] is None or trained[1] <= 0:
+        v = "INSTRUMENT FAILS"
+    elif not usable:
+        v = "NO USABLE TASK"
+    elif held[1] is None:
+        v = "n/a (no carry records for the usable tasks)"
+    elif held[1] > 0:
+        v = ("TRANSFER (no v2 reference: learned n/a)" if lrn[1] is None
+             else "TRANSFER (LEARNED)" if lrn[1] > 0 else "TRANSFER (ALREADY THERE)")
+        if share_held is not None and share_tr and share_tr > 0 and share_held < WEAK_SHARE * share_tr:
+            v += ", WEAK"
+    elif held[2] < 0:
+        v = "CARRY HURTS"
+    else:
+        v = "NO TRANSFER"
+    return {"tasks": tasks, "usable": usable, "trained": trained, "held": held, "learned": lrn,
+            "trained_v2": G(gr, TRAINED) if ref else None,
+            "trained_learned": learned(TRAINED) if ref else None,
+            "share_trained": share_tr, "share_held": share_held,
+            "by_length": {L: G(gf, usable, L) for L in LENGTHS},
+            "verdict": v, "next": next((n for k, n in Q8_NEXT.items() if v.startswith(k)), "")}
+
+
 def load_horizon(path: str, pads: set) -> dict:
     """depth -> {row: delta} for one channel, pad rows dropped."""
     with open(os.path.join(path, "results.json"), encoding="utf-8") as fh:
@@ -510,6 +691,8 @@ def main() -> int:
     p.add_argument("--local", help="Q5: pm-babi-fblocal anatomy dir")
     p.add_argument("--retain", help="Q6: pm-babi-fb retain dir (RETAIN=1 read-out)")
     p.add_argument("--keeprules", help="Q7: pm-babi-fb keeprules dir (KEEPRULES=1 read-out)")
+    p.add_argument("--transfer", help="Q8: pm-babi-fb transfer dir (TRANSFER=1 read-out)")
+    p.add_argument("--transfer_ref", help="Q8: pm-v2capwarm transfer dir (before bAbI)")
     p.add_argument("--out", help="write the readings here as json")
     a = p.parse_args()
     res, twin = {}, load_items(a.twin) if a.twin else None
@@ -583,6 +766,24 @@ def main() -> int:
                   f"{'; MAY BE RECENCY' if b['recency_flag'] else ''})\n  -> {b['verdict']}")
         else:
             print(f"Q7b stale facts: {b['verdict']}")
+    if a.transfer:
+        ld = lambda d: {s: load_records(os.path.join(d, s)) for s in ("inview", "carry", "nocarry")}  # noqa: E731
+        r = res["Q8"] = q8(ld(a.transfer), ld(a.transfer_ref) if a.transfer_ref else None)
+        ci = lambda t: "n/a" if t is None or t[0] is None else f"{_f(t[0])} [{_f(t[1])}, {_f(t[2])}] n={t[3]}"  # noqa: E731
+        print(f"Q8 transfer (L = candidate-normalised gold NLL; G = L(no carry) - L(carry), + = carry helps)")
+        for t, x in r["tasks"].items():
+            role = "trained" if t in TRAINED else "USABLE" if x["usable"] else "not usable"
+            print(f"  {t:<5} in view: fit {x['n_fit']}/{x['n']}, S {ci(x['S'])}, top-1 "
+                  f"{_f(x['top1'])} vs chance {_f(x['chance'])} -> {role}\n"
+                  f"        fb G {ci(x['G_fb'])}, top-1 {_f(x['top1_fb'])}; G/S {_f(x['share'])}")
+            if x["G_v2"] is not None:
+                print(f"        v2 G {ci(x['G_v2'])}, top-1 {_f(x['top1_v2'])}; fb - v2 {ci(x['fb_minus_v2'])}")
+        print(f"  trained qa1 qa2: fb G {ci(r['trained'])}; v2 {ci(r['trained_v2'])}; fb - v2 "
+              f"{ci(r['trained_learned'])}\n  held out, usable {' '.join(r['usable']) or '(none)'}: "
+              f"fb G {ci(r['held'])}; fb - v2 {ci(r['learned'])}\n  G/S held {_f(r['share_held'])} "
+              f"vs trained {_f(r['share_trained'])}\n  held-out G by length: " +
+              ", ".join(f"{L} {ci(g)}" for L, g in r["by_length"].items()) +
+              f"\n  -> {r['verdict']}\n  NEXT -> {r['next']}")
     if a.horizon:
         pads = set(json.load(open(a.pads))) if a.pads else set()
         r = res["Q3"] = q3(load_horizon(os.path.join(a.horizon, "horizon_e"), pads),

@@ -68,6 +68,8 @@
 #         the read probe (R).  babi reads at 46558 (STOP_BABI); its midpoint
 #         45558 for the "not eroding" row: STOP_BABI=45558 GATE_MID=1 (read
 #         probe only).  ~10-14 h on babi: -t 16:00:00.
+#   TRANSFER=1 on [10] and [11] (2026-12-14): held-out bAbI tasks qa3-qa10,
+#         carry vs --no_carry, 1k-8k + 0k in view -> transfer/ (Q8).
 #   COMPARE_ONLY=1 with --array=0: ONLY depth/ + babilong/ on pm-both, the
 #         baseline v2capwarm is read against (same steps, same flags).
 #   depth/    diag_chunk1_drift drift,gates,restart,recency on 202-chunk books:
@@ -289,6 +291,63 @@ if [ "${BENCH_ONLY:-}" = "1" ]; then
         --T "$T" --score_nll --out_dir "$RES/longmemeval" || RC_ALL=$?
     echo ""
     echo "=== pm_read $LIMB (BENCH_ONLY) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES ==="
+    exit $RC_ALL
+fi
+# TRANSFER=1 (2026-12-14, long-term plan problem 4): does the carry help on
+# bAbI tasks the limb never trained on (its pack is qa1/qa2 only)?  Same
+# weights, carry vs --no_carry (the paired control); qa1 qa2 are the positive
+# control, qa3-qa10 held out.  inview/ is 0k in ONE 512 window (no chunking,
+# no carry: the rows that fit) and says which tasks the model can do at all.
+# Run on babi-fb@48558 AND on v2capwarm@40146 (no bAbI training yet).
+# qa1-qa5 from babilong-1k (250/cell), qa6-qa10 from BABILong (100 rows/cell is
+# all it has).  Verdicts PRE-REGISTERED in tools/stage1_reading.py Q8.
+#   sbatch --array=11 -t 8:00:00 --export=ALL,TRANSFER=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+#   sbatch --array=10 -t 8:00:00 --export=ALL,TRANSFER=1 pace/pm_limb_readout.sbatch
+# -> $RES/transfer/{inview,carry,nocarry}.  ~2-4 h each (1k-8k only).
+if [ "${TRANSFER:-}" = "1" ]; then
+    case "$LIMB" in v2capwarm|babi) ;; *)
+        echo "TRANSFER=1 is for v2capwarm (--array=10) or babi (--array=11)"; exit 1 ;;
+    esac
+    FULL=${BABILONG_FULL:-data/BABILong}
+    TR="$RES/transfer"
+    LENS="1000 2000 4000 8000"
+    MISSING=""
+    for t in qa1 qa2 qa3 qa4 qa5 qa6 qa7 qa8 qa9 qa10; do
+        [ -f "$FULL/data/$t/0k.json" ] || MISSING="$MISSING $FULL/data/$t/0k.json"
+    done
+    for L in 1k 2k 4k 8k; do
+        for t in qa1 qa2 qa3 qa4 qa5; do
+            ls "$BABILONG_PATH/$L/$t-"*.parquet >/dev/null 2>&1 || MISSING="$MISSING $BABILONG_PATH/$L/$t-*.parquet"
+        done
+        for t in qa6 qa7 qa8 qa9 qa10; do
+            [ -f "$FULL/data/$t/$L.json" ] || MISSING="$MISSING $FULL/data/$t/$L.json"
+        done
+    done
+    [ -z "$MISSING" ] || { echo "ERROR: missing BABILong files (run evals/download_datasets.py on a login node):$MISSING"; exit 1; }
+    BL="--seq_len 512 --T $T --score_nll --rank_answers --pmi"
+    step "in view: qa1-qa10 at 0k, whole story in one 512 window"
+    python evals/eval_babilong.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+        --dataset_path "$FULL" --tasks qa1 qa2 qa3 qa4 qa5 qa6 qa7 qa8 qa9 qa10 \
+        --length_buckets 0 --max_examples 100 --num_chunks 0 $BL \
+        --out_dir "$TR/inview" || RC_ALL=$?
+    # carry then no_carry per source, so a run cut off by the wall still pairs
+    for SRC in b1k bfull; do
+        if [ "$SRC" = b1k ]; then
+            DATA="--dataset_path $BABILONG_PATH --dataset_repo $BABILONG_REPO --max_examples $BABILONG_MAX"
+            TASKS="qa1 qa2 qa3 qa4 qa5"
+        else
+            DATA="--dataset_path $FULL --max_examples 100"
+            TASKS="qa6 qa7 qa8 qa9 qa10"
+        fi
+        for COND in carry nocarry; do
+            NC=""; [ "$COND" = nocarry ] && NC="--no_carry"
+            step "$COND: $TASKS, 1k-8k (8 x 512, T $T)"
+            python evals/eval_babilong.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+                $DATA --tasks $TASKS --length_buckets $LENS --num_chunks 8 $BL $NC \
+                --out_dir "$TR/$COND/$SRC" || RC_ALL=$?
+        done
+    done
+    echo "=== pm_read $LIMB (TRANSFER) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $TR ==="
     exit $RC_ALL
 fi
 # PROBE_ONLY=1: evals/diag_fact_probe.py -- is a qa1 fact WRITTEN into E / Z,
