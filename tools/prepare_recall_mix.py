@@ -112,10 +112,12 @@ def _babi_vocab():
     return D, build_suffix
 
 
-def babi_story(rng: random.Random, task: str, n_facts: int):
+def babi_story(rng: random.Random, task: str, n_facts: int, stale: bool = False):
     """-> (sentences, question, answer, support index).  Re-parsed with the
     dissect's regex and replayed with its rule before it is returned: a story
-    the eval would read differently is a bug here, not a training row."""
+    the eval would read differently is a bug here, not a training row.
+    stale (qa1 only): the asked person also moved EARLIER to another room, so
+    the story holds an out-of-date answer the read must rank below the newest."""
     D, _ = _babi_vocab()
     for _ in range(100):
         people = rng.sample(list(D.NAMES), rng.randint(2, len(D.NAMES)))
@@ -152,8 +154,11 @@ def babi_story(rng: random.Random, task: str, n_facts: int):
         ok = []
         for e in ents:
             ans, sup = D.world_answer(task, facts, e)
-            if ans is not None:
-                ok.append((e, ans, sup))
+            if ans is None or (stale and task == "qa1" and not any(
+                    f.kind == "move" and f.person == e and f.target != ans
+                    for f in facts[:max(sup)])):
+                continue
+            ok.append((e, ans, sup))
         if not ok:
             continue
         e, ans, sup = rng.choice(ok)
@@ -163,24 +168,32 @@ def babi_story(rng: random.Random, task: str, n_facts: int):
     raise RuntimeError(f"no answerable {task} story in 100 draws at {n_facts} facts")
 
 
+FAR_D = 5      # --babi_far rows: every fact >= this many chunks before the question
+
+
 def babi_row(ids, rng: random.Random, tok, n_chunks: int, margin: int,
-             min_facts: int, max_facts: int):
+             min_facts: int, max_facts: int, far: bool = False, stale: bool = False):
     """One augmented row (length preserved) -> (new_ids, meta).  Facts go at
     random token positions over EVERY chunk, story order = position order,
     clear of chunk edges by `margin`; the eval prompt + answer overwrite the
     row's tail, so the question sits at the end of the last chunk exactly as
     split_context puts it.  meta['distance'] is the support fact's chunk
-    distance from the last chunk (0 = the answer is in the window)."""
+    distance from the last chunk (0 = the answer is in the window).
+    far: the whole story sits in chunks 0..n_chunks-1-FAR_D (drift included),
+    so the support fact is >= FAR_D chunks back.  stale: babi_story's."""
     _, build_suffix = _babi_vocab()
     row_len = len(ids)
     chunk_len = (row_len - 1) // n_chunks
     task = rng.choice(("qa1", "qa2"))
-    sents, q, ans, sup = babi_story(rng, task, rng.randint(min_facts, max_facts))
+    sents, q, ans, sup = babi_story(rng, task, rng.randint(min_facts, max_facts),
+                                    stale=stale)
     probe = tok(build_suffix(task, q) + " " + ans,
                 add_special_tokens=False).input_ids
     facts = [tok(" " + s, add_special_tokens=False).input_ids for s in sents]
     total = sum(len(f) for f in facts)
     end = row_len - len(probe) - total - margin        # every fact clears the probe
+    if far:   # facts push later text right by at most `total`: keep it all far
+        end = min(end, (n_chunks - FAR_D) * chunk_len - total - margin)
     slots = [p for c in range(n_chunks)
              for p in range(c * chunk_len + margin, (c + 1) * chunk_len - margin)
              if p < end]
@@ -191,7 +204,8 @@ def babi_row(ids, rng: random.Random, tok, n_chunks: int, margin: int,
     shift = sum(len(f) for f in facts[:sup])
     sup_chunk = min((pos[sup] + shift) // chunk_len, n_chunks - 1)
     return new, {"task": task, "answer": ans, "n_facts": len(facts),
-                 "distance": n_chunks - 1 - sup_chunk}
+                 "distance": n_chunks - 1 - sup_chunk, "far": far,
+                 "stale": stale and task == "qa1"}
 
 
 def main() -> int:
@@ -228,6 +242,15 @@ def main() -> int:
                          "--n_facts/--fact_chunks unused)")
     ap.add_argument("--babi_facts", default="4,12",
                     help="min,max story sentences per babi row")
+    ap.add_argument("--babi_far", type=float, default=0.0,
+                    help="share of babi rows whose whole story sits >= FAR_D "
+                         "chunks before the question (0 = the old uniform pack)")
+    ap.add_argument("--babi_stale", type=float, default=0.0,
+                    help="share of babi qa1 rows whose asked person also moved "
+                         "earlier to another room (an out-of-date answer)")
+    ap.add_argument("--start_row", type=int, default=0,
+                    help="skip this many rows of --data first (a pack on text "
+                         "an earlier pack did not use)")
     args = ap.parse_args()
 
     from datasets import load_from_disk
@@ -235,8 +258,12 @@ def main() -> int:
 
     tok = AutoTokenizer.from_pretrained(args.tokenizer)
     ds = load_from_disk(args.data)
-    if args.max_rows and args.max_rows < len(ds):
-        ds = ds.select(range(args.max_rows))
+    if args.start_row or (args.max_rows and args.max_rows < len(ds)):
+        stop = args.start_row + args.max_rows if args.max_rows else len(ds)
+        if stop > len(ds):
+            raise SystemExit(f"--start_row {args.start_row} + --max_rows "
+                             f"{args.max_rows} > {len(ds)} rows")
+        ds = ds.select(range(args.start_row, stop))
     row_len = len(ds[0]["input_ids"])          # max_length + 1
     chunk_len = (row_len - 1) // args.n_chunks # matches train.py's torch.chunk
     fact_chunks = [int(c) for c in args.fact_chunks.split(",")]
@@ -299,11 +326,16 @@ def main() -> int:
         if rng.random() >= args.frac:
             stats["plain"] += 1
             return row
+        # draw only when on, so a pack built without them is the old pack
+        far = args.babi_far > 0 and rng.random() < args.babi_far
+        stale = args.babi_stale > 0 and rng.random() < args.babi_stale
         new_ids, meta = babi_row(ids, rng, tok, args.n_chunks, args.margin,
-                                 lo_f, hi_f)
+                                 lo_f, hi_f, far=far, stale=stale)
         stats["augmented"] += 1
         d = f"{meta['task']}_d{min(meta['distance'], 7)}"
         stats[d] = stats.get(d, 0) + 1
+        for k in ("far", "stale"):
+            stats[k] = stats.get(k, 0) + int(meta[k])
         if has_mask:
             return {"input_ids": new_ids, "attention_mask": [1] * row_len}
         return {"input_ids": new_ids}

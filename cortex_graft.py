@@ -551,6 +551,12 @@ class CortexMemory(nn.Module):
         #                      up by `buckets` (= n_slots / n_vec), so an older
         #                      row sits at a larger offset -- the base's own
         #                      recency prior, which position 0 takes away.
+        #                      Under v2_keep_novel (2026-12-15) E rows leave the
+        #                      classes, so the age is the buffer's record of the
+        #                      chunk each row came from (e_row_ages): age a sits
+        #                      at buckets - a, tokens up by buckets - 1, so the
+        #                      newest write and the Z block keep the offset they
+        #                      trained at and only older E rows move away.
         #   carry_xbatch_frac  L1+contrast (Focused Transformer's crossbatch).
         #                      Training only: each carried row is swapped, with
         #                      this probability, for the same row of ANOTHER
@@ -839,6 +845,9 @@ class CortexMemory(nn.Module):
             raise ValueError(
                 "cortex.carry_row_dropout with carry_dropout or e_dropout > 0 "
                 "stacks two dropouts on one read.  Pick one per limb.")
+        if int(getattr(config, "v2_keep_novel", 0) or 0) and pmode != "gated_v2":
+            raise ValueError("cortex.v2_keep_novel is a gated_v2 eviction rule; "
+                             f"prefix_memory is {pmode!r}")
         if self.carry_age_pos and pmode != "gated_v2":
             raise ValueError(
                 "cortex.carry_age_pos reads a row's age off its index, which only "
@@ -969,7 +978,8 @@ class CortexMemory(nn.Module):
             # unexpected keys; only its score heads start fresh.
             v2 = {} if pmode == "gated" else {
                 "pairing": str(getattr(config, "v2_pairing", "paired") or "paired"),
-                "age_prior_init": float(getattr(config, "v2_age_prior", 1.0))}
+                "age_prior_init": float(getattr(config, "v2_age_prior", 1.0)),
+                "keep_novel": int(getattr(config, "v2_keep_novel", 0) or 0)}
             self.prefix = (PrefixGatedBuffer if pmode == "gated"
                            else PrefixGatedBufferV2)(
                 D, n_vec, **v2,
@@ -1390,9 +1400,10 @@ class CortexMemory(nn.Module):
         # memory (spliced or not, cached or not), so a cached decode step still
         # continues the prefill's numbering; token-token offsets are unchanged.
         shift = 0
+        novel = int(getattr(self.prefix, "novel_age_buckets", 0) or 0)
         if self.carry_age_pos:
-            shift = int(self.prefix.n_slots) // int(self.prefix.n_vec)
-            self._age_buckets = shift
+            shift = novel - 1 if novel else int(self.prefix.n_slots) // int(self.prefix.n_vec)
+            self._age_buckets = novel or shift
         pos = position_ids[:, :S] + 1 + shift
         if n_sum and pos.shape[1] > 0:
             # Continue the chunk's numbering, so every summary->token offset is
@@ -1414,7 +1425,17 @@ class CortexMemory(nn.Module):
         # an unmeasured one, exactly as the carry's lack of recency order is
         # for E; j4_prereg.md S2 records the choice.)
         carry_pos = pos.new_zeros(pos.shape[0], n_pre + n_z)
-        if shift and n_pre:
+        if shift and n_pre and novel:
+            ages = self.prefix.e_row_ages()
+            if ages is None or len(ages) != n_pre:
+                raise ValueError(
+                    f"carry_age_pos: {n_pre} carried E rows but the buffer's record "
+                    f"holds {None if ages is None else len(ages)}: this carry is not "
+                    "the chain's (restore RING_POINTER_ATTRS with it)")
+            age = torch.tensor(ages, device=pos.device).clamp(max=novel)
+            cp = torch.cat([novel - age, torch.full((n_z,), shift, device=pos.device)])
+            carry_pos = cp.to(pos.dtype)[None].expand(pos.shape[0], -1)
+        elif shift and n_pre:
             W = int(self.prefix.n_vec)
             if n_pre % W:
                 raise ValueError(f"carry_age_pos: {n_pre} carried rows is not a "

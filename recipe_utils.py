@@ -234,7 +234,7 @@ def control_has_memory(use_memory: bool, has_cortex: bool) -> bool:
 
 
 #: Buffer attributes that hold the ring's write pointer (buffers.py merge).
-RING_POINTER_ATTRS = ("_chunk", "_z_chunk", "_z_pending")
+RING_POINTER_ATTRS = ("_chunk", "_z_chunk", "_z_pending", "_e_blocks", "_e_keep")
 
 
 class WarmCarry:

@@ -128,6 +128,20 @@ from row_anatomy import (  # noqa: E402
     WriteAttn, fact_position, group_slots, print_anatomy, summarize_anatomy,
     within_write,
 )
+from recipe_utils import RING_POINTER_ATTRS  # noqa: E402
+
+
+def ring_state(buf) -> dict:
+    """The buffer's per-chain record: the ring pointer and v2_keep_novel's E
+    blocks, which an age read (carry_age_pos) takes each row's age from."""
+    return {k: getattr(buf, k) for k in RING_POINTER_ATTRS if hasattr(buf, k)}
+
+
+def use_ring_state(buf, snap) -> None:
+    """Pass 2 scores a carry long after its chain ran: put its chain's record
+    back first (scoring forwards never merge, so nothing else moves)."""
+    for k, v in (snap or {}).items():
+        setattr(buf, k, v)
 
 PROV_COS = 0.999          # a kept row matches its write to fp32 rounding
 
@@ -552,6 +566,8 @@ def restore_item(model, tok, it, final, writes, prov, hidden, dual, cands,
     # one list for every chunk (a SET) or {chunk: slots} (a keep rule)
     e, sl = prov["e"], slice(0, hidden)
     natural = {e["chunk"][r] for r in range(fin.shape[0]) if bool(fin[r, sl].abs().sum() > 0)}
+    # the question's own carry holds an earlier move of the same person (Q9/Q10 split)
+    out["conflict_own"] = any(classes.get(c) == "conflict" for c in natural)
     old = range(len(writes) - RETAIN_WHOLE)
     for name, slots in (retain or {}).items():
         m, info = retain_carry(fin, sl, e["chunk"], e["slot"], [w[0] for w in writes], slots)
@@ -826,6 +842,7 @@ def main(argv=None) -> int:
                 raise RuntimeError(f"{len(rec.writes)} merges recorded for "
                                    f"{it['n_prime_chunks']} priming chunks")
             final = states[-1]
+            ring = ring_state(buf) if buf is not None else None
             src, y = it["src_chunk"], cls[it["gold"].lower()]
             e_w = [w[0] for w in rec.writes]
             z_w = [w[1] for w in rec.writes] if dual else None
@@ -942,7 +959,8 @@ def main(argv=None) -> int:
                 "fact_seg": fpos["seg"], "fact_frac": fpos["frac"],
                 "fact_tokens": fpos["tokens"], "chunk_len": int(chunk_ids.numel()),
                 "anatomy": anat, "restore": rs, "pairs": pairs,
-                "_final": final.detach().cpu(), "_final_ids": it["final_ids"]})
+                "_final": final.detach().cpu(), "_final_ids": it["final_ids"],
+                "_ring": ring})
             n_ok += 1
         print(f"[{L}] {n_ok} items  ({time.time() - t0:.0f}s)", flush=True)
 
@@ -959,6 +977,7 @@ def main(argv=None) -> int:
             continue
         d, ans, ddist = pick
         cands = cands_by_len[it["length"]]
+        use_ring_state(buf, it["_ring"])
         own = score_condition(model, tok, it["_final_ids"], cands, num_steps,
                               it["_final"].to(device), it["id"])
         base = margins(own, cands, it["gold"], ans)
@@ -966,6 +985,7 @@ def main(argv=None) -> int:
               "picks_donor_own": base["picks_other"]}
         for which in (("e", "z", "both") if dual else ("both",)):
             m_sw = splice(it["_final"], d["_final"], hidden, which).to(device)
+            use_ring_state(buf, (it if which == "z" else d)["_ring"])   # E's chain
             ranked = score_condition(model, tok, it["_final_ids"], cands,
                                      num_steps, m_sw, it["id"])
             r = margins(ranked, cands, it["gold"], ans)
@@ -977,6 +997,7 @@ def main(argv=None) -> int:
         # subtract whatever x alpha does to any carry (read_probe.sharpen_control)
         sc = (it["read_probe"] or {}).get("sharpen_cands") if probe is not None else None
         for a, rec_a in (sc or {}).items():
+            use_ring_state(buf, d["_ring"])
             probe.mode, probe.force_explicit, probe.alpha = "sharpen", True, float(a)
             try:
                 with probe:

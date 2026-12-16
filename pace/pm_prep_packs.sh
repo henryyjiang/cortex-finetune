@@ -120,17 +120,39 @@ else
         --n_chunks 8 --seed 76
 fi
 python tools/check_pack.py --data "$BABI_OUT" --steps 2000 --batch_size 4
-python - "$BABI_OUT" "$TOK" <<'EOF'
+
+# BABIFAR  data/pg19fw50_babifar_train_len4096  (2026-12-15, long-term plan stage 2:
+#        the novelty-keep and age limbs and their twin, branched from
+#        pm-babi-fb@48558, whose 16,000-row babi pack is used up).  Mix rows
+#        16,000-31,999 (text no babi pack used), seed 77, the babi recipe plus:
+#        --babi_far 0.5     half the rows put the whole story >= 5 chunks before
+#                           the question (support at d 5-7), the band retention
+#                           is read on; the other half stay uniform
+#        --babi_stale 0.75  three in four qa1 rows: the asked person also moved
+#                           earlier to another room, the out-of-date fact an age
+#                           read must rank below the newest (Q6/Q7 post-hoc: the
+#                           retention gain was 0 on such items)
+FAR_OUT=data/pg19fw50_babifar_train_len4096
+if [ -d "$FAR_OUT" ]; then
+    echo "exists, skipping: $FAR_OUT"
+else
+    python tools/prepare_recall_mix.py --data "$MIX" --tokenizer "$TOK" \
+        --out "$FAR_OUT" --start_row 16000 --max_rows 16000 --format babi --frac 1.0 \
+        --n_chunks 8 --babi_far 0.5 --babi_stale 0.75 --seed 77
+fi
+python tools/check_pack.py --data "$FAR_OUT" --steps 2000 --batch_size 4
+python - "$BABI_OUT" "$FAR_OUT" "$TOK" <<'EOF'
 import sys
 from datasets import load_from_disk
 from transformers import AutoTokenizer
-tok = AutoTokenizer.from_pretrained(sys.argv[2])
-ds = load_from_disk(sys.argv[1])
-n = min(len(ds), 300)
-hit = sum("Question: Where is" in tok.decode(ds[i]["input_ids"][-200:]) for i in range(n))
-print(f"{sys.argv[1]}: {len(ds)} rows, bAbI prompt in {hit}/{n} of the first {n} row tails")
-print("sample tail:", tok.decode(ds[0]["input_ids"][-40:]).encode("ascii", "replace").decode())
-if hit < 0.9 * n:
-    sys.exit(f"ERROR: frac 1.0 should end nearly every row in the prompt; {hit}/{n}")
+tok = AutoTokenizer.from_pretrained(sys.argv[-1])
+for p in sys.argv[1:-1]:
+    ds = load_from_disk(p)
+    n = min(len(ds), 300)
+    hit = sum("Question: Where is" in tok.decode(ds[i]["input_ids"][-200:]) for i in range(n))
+    print(f"{p}: {len(ds)} rows, bAbI prompt in {hit}/{n} of the first {n} row tails")
+    print("sample tail:", tok.decode(ds[0]["input_ids"][-40:]).encode("ascii", "replace").decode())
+    if hit < 0.9 * n:
+        sys.exit(f"ERROR: frac 1.0 should end nearly every row in the prompt; {hit}/{n}")
 EOF
 echo "packs ready."

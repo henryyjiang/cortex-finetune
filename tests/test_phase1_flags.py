@@ -57,6 +57,35 @@ def test_age_positions_off_is_the_old_layout():
     assert pos[0, n_pre:n_pre + S].tolist() == list(range(1, S + 1))
 
 
+def test_keep_novel_age_positions_come_from_the_buffers_record():
+    # v2_keep_novel (2026-12-15): E rows at (buckets - age), tokens up by
+    # buckets - 1, so the newest write keeps its trained offset of 1
+    m = _v2(carry_age_pos=True, v2_keep_novel=1).eval()
+    buf = m.cortex.prefix
+    A = buf.novel_age_buckets
+    assert A == 1 + (K - NV)                           # k = 1: one row per older chunk
+    state = None
+    for n in range(1, 8):
+        state = buf.merge(state, torch.randn(B, NV, H))
+        packed, pos, n_pre, n_sum = _pack(m, state)
+        ages = buf.e_row_ages()
+        assert pos[0, :n_pre].tolist() == [A - a for a in ages]
+        assert pos[0, n_pre - 1].item() == A - 1                    # newest: offset 1
+        assert pos[0, n_pre:n_pre + S].tolist() == list(range(A, A + S))
+        assert torch.allclose(packed[:, :n_pre], state)
+    assert m.cortex._age_buckets == A
+    with pytest.raises(ValueError, match="not the chain's"):
+        _pack(m, state[:, :NV])                        # a carry the record does not describe
+
+
+def test_keep_novel_without_gated_v2_is_refused():
+    with pytest.raises(ValueError, match="v2_keep_novel"):
+        AttnRaven(use_memory=True, memory_slots=0, prefix_memory="gated",
+                  accum_vecs=NV, accum_max=K, gate_slots=K, gate_route="ring",
+                  gate_init="zero", gate_fill="grow", eos_token_id=EOS,
+                  v2_keep_novel=1)
+
+
 def test_age_positions_refuse_a_buffer_without_age_order():
     with pytest.raises(ValueError, match="carry_age_pos"):
         AttnRaven(use_memory=True, memory_slots=0, prefix_memory="gated",

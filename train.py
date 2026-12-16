@@ -468,7 +468,12 @@ class CLISettings:
             #                        learned - beta * age (> 0 = FIFO at init;
             #                        smaller lets the learned score override
             #                        age sooner)
+            #   v2_keep_novel        gated_v2 only (2026-12-15): E keeps each
+            #                        older chunk's k most novel rows, the
+            #                        newest chunk whole (buffers.py KEEP_NOVEL;
+            #                        0 = off; needs v2_pairing independent)
             v2_pairing="paired", v2_age_prior=1.0, z_store_norm_target=0.0,
+            v2_keep_novel=0,
             warm_p=0.0, warm_max_chunks=56,
             # Z ATTEMPT 2 (J3), cortex_memory/scratchpad.py.  latent_read
             # 'scratch' + latent_encoding 'scratch' is the in-loop scratchpad;
@@ -1405,7 +1410,9 @@ def startup(cfg: CLISettings):
                    # v2.  v2_pairing persists HARDEST: it sets the score heads'
                    # shapes, so an eval rebuilt at the default cannot load an
                    # `independent` limb.  The rest record the condition.
-                   "v2_pairing", "v2_age_prior", "z_store_norm_target",
+                   # v2_keep_novel persists HARD: rebuilt without it the
+                   # eval evicts E by slot class, not the rule it trained on.
+                   "v2_pairing", "v2_age_prior", "z_store_norm_target", "v2_keep_novel",
                    "warm_p", "warm_max_chunks"):
             setattr(config, _k, cfg.cortex[_k])
         if is_main_process():
@@ -2731,6 +2738,8 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                             cortex_diag_row["distill_teacher_frozen"] = int(distill_teacher is not None)
                         if hasattr(_pre, "score_heads"):
                             cortex_diag_row["v2_n_units"] = len(_pre.score_heads)
+                        if getattr(_pre, "keep_novel", 0):
+                            cortex_diag_row["v2_keep_novel"] = int(_pre.keep_novel)
                         if hasattr(_pre, "age_prior"):
                             cortex_diag_row["v2_age_prior"] = float(_pre.age_prior.detach().float().mean())
                         cortex_diag_row["step"] = optimizer_step

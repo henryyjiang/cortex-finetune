@@ -878,17 +878,38 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
     (2026-11-09 tried putting it on the contested slot only; measured on the
     real weights it got a decision's sign right 52% of the time against this
     one's 62%, and its limb's loss rose -- local_probes/eviction_estimator_probe.py.)
+
+    KEEP_NOVEL (keep_novel = k > 0, 2026-12-15, stage 2 after Q7a's PASS): E
+    stops using the slot classes and keeps rows by read_probe's novel:k rule,
+    the one the KEEPRULES read-out passed with zero updates.  The newest chunk
+    stays whole; every older chunk's k rows that moved most from the previous
+    chunk's same slot (1 - cos) go last; the rest are evicted first, oldest
+    chunk first.  E rows sit in chunk order, oldest first, each older chunk
+    kept-rows first; the newest chunk in slot order (the next novelty needs
+    it).  Z keeps its classes and its own head (pairing must be independent).
+    Which rows a chunk holds depends only on how many chunks came, so the
+    record is per SEQUENCE (`_e_blocks`, `_e_keep`, reset by `state is None`)
+    and travels with a warm carry (recipe_utils.RING_POINTER_ATTRS).
     """
 
     PAIRINGS = ("paired", "independent")
 
     def __init__(self, hidden_size: int, n_vec: int = 32,
                  n_slots: Optional[int] = None, pairing: str = "paired",
-                 age_prior_init: float = 1.0, **kw) -> None:
+                 age_prior_init: float = 1.0, keep_novel: int = 0, **kw) -> None:
         # beta_0: any value > 0 gives FIFO at a zero head; it sets how large
         # the learned score must grow (~beta per chunk of age) to override age
         self.age_prior_init = float(age_prior_init)
         super().__init__(hidden_size, n_vec, n_slots=n_slots, **kw)
+        self.keep_novel = int(keep_novel)
+        if self.keep_novel and not 0 < self.keep_novel < self.n_vec:
+            raise ValueError(f"v2_keep_novel must be in 1..{self.n_vec - 1}; got {keep_novel}")
+        if self.keep_novel and self.carries_latent and pairing != "independent":
+            raise ValueError("v2_keep_novel changes E's rows only, so E and Z must "
+                             "choose apart: v2_pairing=independent")
+        # (chunk, rows held) per E block, oldest first; the newest block's kept slots [B, k]
+        self._e_blocks: tuple = ()
+        self._e_keep: Optional[torch.Tensor] = None
         if not self.age_prior_init > 0:
             raise ValueError(f"v2_age_prior must be > 0 (FIFO at init); got {age_prior_init}")
         if pairing not in self.PAIRINGS:
@@ -980,8 +1001,13 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
         self.last_replace_rate = []         # one entry per unit, full merges only
         self.last_evict_oldest_rate = []
         self.last_learned_over_age = []
+        D = self.hidden_size
         if state is None or state.shape[1] < self.n_slots:
-            return super().merge(state, new_vecs, new_latent)
+            out = super().merge(state, new_vecs, new_latent)
+            if self.keep_novel:
+                return self._join_novel(state, new_vecs,
+                                        out[..., D:] if self.carries_latent else None)
+            return out
         if new_vecs.shape[1] != self.n_vec:
             raise ValueError(f"merge got {new_vecs.shape[1]} new vectors, buffer "
                              f"writes {self.n_vec}")
@@ -990,6 +1016,85 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
                              f"holds {self.n_slots}")
         cand = self.join_channels(new_vecs, new_latent)
         out = [self._select(state[..., u], cand[..., u], h)
-               for h, u in enumerate(self._units)]
+               for h, u in enumerate(self._units) if not (self.keep_novel and h == 0)]
         self._chunk += 1
+        if self.keep_novel:
+            return self._join_novel(state, new_vecs, out[0] if out else None)
         return out[0] if len(out) == 1 else torch.cat(out, dim=-1)
+
+    # ---- keep_novel (class docstring) -------------------------------------
+
+    def _join_novel(self, state, new_vecs, z):
+        e = self._novel_e(None if state is None else state[..., :self.hidden_size], new_vecs)
+        return e if z is None else torch.cat([e, z], dim=-1)
+
+    def _novel_e(self, e: Optional[torch.Tensor], new: torch.Tensor) -> torch.Tensor:
+        B, W, D = new.shape
+        if e is None:
+            self._e_blocks, self._e_keep = ((0, W),), None
+            return new
+        R = e.shape[1]
+        if sum(n for _, n in self._e_blocks) != R or self._e_blocks[-1][1] != W:
+            raise RuntimeError(
+                f"v2_keep_novel: the carry has {R} E rows but this chain's record "
+                f"is {self._e_blocks}: a carry from another chain reached a merge "
+                "(restore the buffer's RING_POINTER_ATTRS with it)")
+        prev = e[:, R - W:]
+        # read_probe.novelty_scores: 1 - cos to the previous chunk's same slot.
+        # prev is that write as STORED (E cap, bf16), so a near-tie (~1e-5) can
+        # break the other way from the probe's raw-write rebuild
+        nov = 1.0 - (F.normalize(new.float(), dim=-1)
+                     * F.normalize(prev.float(), dim=-1)).sum(-1)          # [B, W]
+        # read_probe.top_slots: ties to the lower slot, kept slots ascending
+        keep_new = nov.sort(dim=1, descending=True, stable=True).indices[
+            :, :self.keep_novel].sort(dim=1).values
+        # chunk 0 is scored against chunk 1, as novelty_scores does
+        keep_prev = keep_new if self._e_keep is None else self._e_keep
+        is_keep = torch.zeros(B, W, dtype=torch.bool, device=e.device).scatter_(1, keep_prev, True)
+        perm = ((~is_keep).long() * W + torch.arange(W, device=e.device)).argsort(dim=1)
+        prev = prev.gather(1, perm.unsqueeze(-1).expand(-1, -1, D))
+        out = torch.cat([e[:, :R - W], prev, new.to(e.dtype)], dim=1)
+        blocks = self._e_blocks + ((self._e_blocks[-1][0] + 1, W),)
+        self._e_keep = keep_new
+        if out.shape[1] > self.n_slots:
+            idx, blocks = novel_survivors(blocks, self.keep_novel, self.n_slots)
+            out = out.index_select(1, torch.tensor(idx, device=out.device))
+        self._e_blocks = blocks
+        return out
+
+    @property
+    def novel_age_buckets(self) -> int:
+        """keep_novel: the most chunk ages E can hold (the newest whole chunk +
+        k rows of each older one); 0 when off."""
+        if not self.keep_novel:
+            return 0
+        return 1 + -(-(self.n_slots - self.n_vec) // self.keep_novel)
+
+    def e_row_ages(self) -> Optional[list]:
+        """keep_novel: each carried E row's age in chunks (1 = the newest
+        write), in row order; None when off or before the first merge."""
+        if not self.keep_novel or not self._e_blocks:
+            return None
+        n = self._e_blocks[-1][0] + 1
+        return [n - c for c, m in self._e_blocks for _ in range(m)]
+
+
+def novel_survivors(blocks: tuple, k: int, K: int):
+    """The keep_novel eviction, read_probe.retain_carry's rank (whole=1) on the
+    canonical layout: the newest block, then older blocks' kept rows (their
+    first k), newest block first, then the rest, newest block first; within a
+    block lower rows rank higher.  Lane-independent: it depends only on the
+    blocks.  -> (surviving row indices in order, the blocks they leave)."""
+    rank, g, last = [], 0, len(blocks) - 1
+    for b, (_, n) in enumerate(blocks):
+        for i in range(n):
+            rank.append(((2 if b == last else int(i < k), b, -i), g))
+            g += 1
+    idx = sorted(r for _, r in sorted(rank, reverse=True)[:K])
+    held, start, out = set(idx), 0, []
+    for c, n in blocks:
+        m = sum(r in held for r in range(start, start + n))
+        if m:
+            out.append((c, m))
+        start += n
+    return idx, tuple(out)

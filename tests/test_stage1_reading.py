@@ -303,3 +303,37 @@ def test_q8_cli_reads_the_readout_layout(tmp_path, capsys, monkeypatch):
     assert s1.main() == 0
     out = capsys.readouterr().out
     assert "-> TRANSFER (ALREADY THERE)" in out and "qa10" in out
+
+
+# -- Q9 / Q10 (2026-12-15): novelty keep in the buffer, chunk-age positions ----
+
+def _novel(far_read: float, rows_9: float, seed: int = 0, d1: float = 0.5) -> dict:
+    items = _items(far_read, seed=seed)
+    for i, it in enumerate(items.values()):
+        if it["distance"] == 1:
+            it["own_nll"] += 0.5 - d1
+        it["survival"] = {"e": {"n_fact_rows": rows_9 if it["distance"] >= 9 else 16}}
+        it["restore"]["conflict_own"] = i % 2 == 0
+    return items
+
+
+def test_q9_works_in_chain_needs_the_rule_applied_and_the_far_gain():
+    fb = _novel(0.15, 0.6)
+    r = s1.q9(_novel(0.4, 2.3, seed=1), fb)
+    assert r["verdict"] == "WORKS IN CHAIN" and r["ok"]
+    assert set(r["split"]) == {"5-8 conflict", "5-8 clean", "9+ conflict", "9+ clean"}
+    assert s1.q9(_novel(0.19, 2.3, seed=1), fb)["verdict"] == "HELPS, UNDER PROBE"
+    assert s1.q9(_novel(0.4, 0.6, seed=1), fb)["verdict"] == "RULE NOT APPLIED"
+    assert s1.q9(_novel(0.4, 2.3, seed=1, d1=0.2), fb)["verdict"] == "BROKEN"
+    assert s1.q9(_novel(0.15, 2.3, seed=2), fb)["verdict"] == "NO CHANGE"
+
+
+def test_q10_age_guard_and_instrument():
+    novel = _novel(0.4, 2.3, seed=1)
+    assert s1.q10(_novel(0.4, 2.3, seed=3), novel)["verdict"] == "USABLE"
+    assert s1.q10(_novel(0.4, 2.3, seed=1), novel)["verdict"] == "AGE NOT APPLIED"
+    assert s1.q10(_novel(0.4, 2.3, seed=3, d1=0.2), novel)["verdict"] == "AGE BREAKS THE READ"
+    r9 = s1.q9(novel, _novel(0.15, 0.6))
+    assert s1.q9_next(r9, s1.q10(_novel(0.4, 2.3, seed=3), novel)).startswith("train from fb")
+    assert "twin + novel only" in s1.q9_next(
+        r9, s1.q10(_novel(0.4, 2.3, seed=3, d1=0.2), novel))

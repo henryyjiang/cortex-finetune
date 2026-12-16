@@ -182,6 +182,46 @@ which a carry that shifts every candidate alike cannot move.
 
   python tools/stage1_reading.py --transfer eval_results/pm/limbs/pm-babi-fb/transfer \\
       --transfer_ref eval_results/pm/limbs/pm-v2capwarm/transfer
+
+Q9 / Q10 (2026-12-15, written before any of their results; plan stage 2).
+Q7a passed novel:3 at question time only: the carry was rebuilt once, from
+the natural chain's writes.  v2_keep_novel puts the same rule INSIDE the
+buffer, so it shapes the carry every chunk reads and so every later write.
+Zero updates on pm-babi-fb@48558, NOVEL=1 read-outs.  Items pair by id with
+fb's natural-buffer run (keeprules/, the same 800 qa1 items; its own carry:
+R d1 0.478, 5-8 0.151).
+
+  Q9  novel/ vs fb's own carry
+  instrument  mean E fact rows held at 9+ must exceed fb's by INSTR_ROWS, else
+              RULE NOT APPLIED (the --set never reached the buffer)
+  guard       R_novel(d = 1) >= GUARD_KEEP x R_fb(d = 1), else BROKEN
+  verdict     own R at d 5-8, novel - fb paired: CI above 0 and R_novel(5-8)
+              >= REF_SHARE x Q7_NOVEL (0.262, Q7a's novel:3) -> WORKS IN CHAIN;
+              CI above 0 only -> HELPS, UNDER PROBE; CI below 0 HURTS; else
+              NO CHANGE
+  reported    9+ and 2-4 differences; the 5-8 difference split by whether the
+              novel carry holds an earlier move of the same person
+              (conflict_own), Q6/Q7's post-hoc split, now named in advance:
+              retention alone is expected to gain only on the clean items
+  Q10 novel_age/ vs novel/ (carry_age_pos: E rows at their chunk age)
+  instrument  own NLL must differ from novel's on >= half the items, else AGE
+              NOT APPLIED
+  guard       R_age(d = 1) >= GUARD_KEEP x R_novel(d = 1), else AGE BREAKS THE
+              READ (the stage-2 rule: a change must keep the read at its branch
+              point before it trains)
+  reported    5-8 / 9+ / 2-4 differences and the conflict / clean split.  No
+              gain is expected with zero updates: the read never saw an age.
+  next        Q9 WORKS IN CHAIN or HELPS, UNDER PROBE and Q10's guard holds ->
+              train three limbs from fb@48558 on data/pg19fw50_babifar_train_len4096,
+              same seed and cursor: the natural twin, novel, novel + age (each
+              read pre-registered before it lands).  Q9 helps, Q10 breaks ->
+              twin + novel only; the age code needs a gentler form first.
+              Q9 NO CHANGE / HURTS / BROKEN -> the rule does not survive its
+              own feedback: the keep score has to be learned.
+
+  python tools/stage1_reading.py --fb eval_results/pm/limbs/pm-babi-fb/keeprules \\
+      --novel eval_results/pm/limbs/pm-babi-fb/novel \\
+      --novel_age eval_results/pm/limbs/pm-babi-fb/novel_age
 """
 from __future__ import annotations
 
@@ -202,6 +242,7 @@ SIM_SLOTS, PAIR_MIN_N = (3, 4, 5), 30             # Q7b
 TRAINED, HELD = ("qa1", "qa2"), tuple(f"qa{i}" for i in range(3, 11))   # Q8
 LENGTHS, FIT_MIN, WEAK_SHARE = ("1k", "2k", "4k", "8k"), 30, 0.5
 FAR, NEAR = range(5, 8), range(1, 8)
+Q7_NOVEL, INSTR_ROWS = 0.262, 0.5                 # Q9
 N_BOOT, SEED = 2000, 0
 
 
@@ -639,6 +680,71 @@ def q8(fb: dict, ref: dict | None = None) -> dict:
             "verdict": v, "next": next((n for k, n in Q8_NEXT.items() if v.startswith(k)), "")}
 
 
+def own_diff(A: dict, B: dict, b: str, sel=lambda it: True):
+    """R_A(own) - R_B(own) in band b, items both hold that sel(A's item) keeps."""
+    ids = sorted(i for i in set(pick(A, "own", b)) & set(pick(B, "own", b)) if sel(A[i]))
+    return boot_diff([_cols(A[i], "own") for i in ids], [_cols(B[i], "own") for i in ids])
+
+
+def _conflict(it) -> bool:
+    return bool(it["restore"].get("conflict_own"))
+
+
+def _split(A: dict, B: dict) -> dict:
+    return {f"{b} {k}": own_diff(A, B, b, lambda it, f=f: _conflict(it) == f)
+            for b in ("5-8", "9+") for k, f in (("conflict", True), ("clean", False))}
+
+
+def _rows(items: dict, b: str):
+    v = [it["survival"]["e"]["n_fact_rows"] for it in items.values()
+         if band(it["distance"]) == b and (it.get("survival") or {}).get("e")]
+    return sum(v) / len(v) if v else None
+
+
+def q9(novel: dict, fb: dict) -> dict:
+    rn, rf = _rows(novel, "9+"), _rows(fb, "9+")
+    applied = rn is not None and rf is not None and rn >= rf + INSTR_ROWS
+    r1, f1 = R(novel, "own", "1"), R(fb, "own", "1")
+    guard = r1 is not None and f1 is not None and f1 > 0 and r1 >= GUARD_KEEP * f1
+    far, r_far = own_diff(novel, fb, "5-8"), R(novel, "own", "5-8")
+    helps = sign(far[1], far[2], "HELPS", "HURTS", "NO CHANGE")
+    close = r_far is not None and r_far >= REF_SHARE * Q7_NOVEL
+    v = ("RULE NOT APPLIED" if not applied else "BROKEN" if not guard
+         else helps if helps != "HELPS" else "WORKS IN CHAIN" if close
+         else "HELPS, UNDER PROBE")
+    return {"rows_9plus": (rn, rf), "R_d1": (r1, f1), "guard": guard, "R_5_8": r_far,
+            "far": far, "far_9plus": own_diff(novel, fb, "9+"),
+            "near_2_4": own_diff(novel, fb, "2-4"), "split": _split(novel, fb),
+            "conflict_share": sum(map(_conflict, novel.values())) / max(len(novel), 1),
+            "verdict": v, "ok": v in ("WORKS IN CHAIN", "HELPS, UNDER PROBE")}
+
+
+def q10(age: dict, novel: dict) -> dict:
+    ids = set(age) & set(novel)
+    moved = sum(abs(age[i]["own_nll"] - novel[i]["own_nll"]) > 1e-4 for i in ids)
+    applied = bool(ids) and moved >= 0.5 * len(ids)
+    r1, n1 = R(age, "own", "1"), R(novel, "own", "1")
+    guard = r1 is not None and n1 is not None and n1 > 0 and r1 >= GUARD_KEEP * n1
+    v = "AGE NOT APPLIED" if not applied else "USABLE" if guard else "AGE BREAKS THE READ"
+    return {"moved": (moved, len(ids)), "R_d1": (r1, n1), "guard": guard,
+            "far": own_diff(age, novel, "5-8"), "far_9plus": own_diff(age, novel, "9+"),
+            "near_2_4": own_diff(age, novel, "2-4"), "split": _split(age, novel),
+            "verdict": v}
+
+
+def q9_next(r9: dict, r10: dict | None) -> str:
+    if r9["verdict"] == "RULE NOT APPLIED" or (r10 or {}).get("verdict") == "AGE NOT APPLIED":
+        return "instrument: a --set never reached the model; fix it and re-run before reading"
+    if not r9["ok"]:
+        return "the rule does not survive its own feedback: the keep score has to be learned"
+    if r10 is None:
+        return "read Q10 (novel_age) before training"
+    if r10["verdict"] == "USABLE":
+        return ("train from fb@48558 on the babifar pack: twin, novel, novel + age "
+                "(pre-register their reading first)")
+    return "train twin + novel only; the age code needs a gentler form first"
+
+
 def load_horizon(path: str, pads: set) -> dict:
     """depth -> {row: delta} for one channel, pad rows dropped."""
     with open(os.path.join(path, "results.json"), encoding="utf-8") as fh:
@@ -693,6 +799,9 @@ def main() -> int:
     p.add_argument("--keeprules", help="Q7: pm-babi-fb keeprules dir (KEEPRULES=1 read-out)")
     p.add_argument("--transfer", help="Q8: pm-babi-fb transfer dir (TRANSFER=1 read-out)")
     p.add_argument("--transfer_ref", help="Q8: pm-v2capwarm transfer dir (before bAbI)")
+    p.add_argument("--fb", help="Q9: pm-babi-fb natural-buffer probe dir (keeprules/)")
+    p.add_argument("--novel", help="Q9: pm-babi-fb novel dir (NOVEL=1 read-out)")
+    p.add_argument("--novel_age", help="Q10: pm-babi-fb novel_age dir (NOVEL=1 NOVEL_AGE=1)")
     p.add_argument("--out", help="write the readings here as json")
     a = p.parse_args()
     res, twin = {}, load_items(a.twin) if a.twin else None
@@ -784,6 +893,28 @@ def main() -> int:
               f"vs trained {_f(r['share_trained'])}\n  held-out G by length: " +
               ", ".join(f"{L} {ci(g)}" for L, g in r["by_length"].items()) +
               f"\n  -> {r['verdict']}\n  NEXT -> {r['next']}")
+    if a.novel and a.fb:
+        nv = load_items(a.novel)
+        r9 = res["Q9"] = q9(nv, load_items(a.fb))
+        ci = lambda t: "n/a" if t[0] is None else f"{_f(t[0])} [{_f(t[1])}, {_f(t[2])}] n={t[3]}"  # noqa: E731
+        sp = lambda r: "\n".join(f"    {k}: {ci(v)}" for k, v in r["split"].items())  # noqa: E731
+        print(f"Q9 novelty keep in the buffer, zero updates (vs fb's own carry)\n"
+              f"  E fact rows held at 9+: {_f(r9['rows_9plus'][0])} vs {_f(r9['rows_9plus'][1])}\n"
+              f"  R d=1 {_f(r9['R_d1'][0])} vs {_f(r9['R_d1'][1])}  guard "
+              f"{'ok' if r9['guard'] else 'FAIL'}\n  R 5-8 {_f(r9['R_5_8'])} (Q7 novel:3 "
+              f"{Q7_NOVEL}, x {REF_SHARE} = {REF_SHARE * Q7_NOVEL:.3f}); novel - fb {ci(r9['far'])}"
+              f"\n  9+ {ci(r9['far_9plus'])}; 2-4 {ci(r9['near_2_4'])}\n  by stale move in the "
+              f"carry ({r9['conflict_share']:.2f} of items):\n{sp(r9)}\n  -> {r9['verdict']}")
+        r10 = None
+        if a.novel_age:
+            r10 = res["Q10"] = q10(load_items(a.novel_age), nv)
+            print(f"Q10 chunk-age positions on top, zero updates (vs novel)\n  own NLL moved on "
+                  f"{r10['moved'][0]}/{r10['moved'][1]} items\n  R d=1 {_f(r10['R_d1'][0])} vs "
+                  f"{_f(r10['R_d1'][1])}  guard {'ok' if r10['guard'] else 'FAIL'}\n  5-8 "
+                  f"{ci(r10['far'])}; 9+ {ci(r10['far_9plus'])}; 2-4 {ci(r10['near_2_4'])}\n"
+                  f"  by stale move in the carry:\n{sp(r10)}\n  -> {r10['verdict']}")
+        res["Q9_next"] = q9_next(r9, r10)
+        print(f"  NEXT -> {res['Q9_next']}")
     if a.horizon:
         pads = set(json.load(open(a.pads))) if a.pads else set()
         r = res["Q3"] = q3(load_horizon(os.path.join(a.horizon, "horizon_e"), pads),

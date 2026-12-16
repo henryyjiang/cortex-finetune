@@ -66,3 +66,29 @@ def test_babi_row_layout():
         dists.add(meta["distance"])
         assert 0 <= meta["distance"] <= 7
     assert len(dists) >= 3            # support facts land at several distances
+
+
+def test_stale_qa1_stories_hold_an_earlier_move_to_another_room():
+    for seed in range(200):
+        sents, q, ans, sup = M.babi_story(random.Random(seed), "qa1", 6, stale=True)
+        facts = D.parse_facts(" ".join(sents))
+        ent = D.parse_question("qa1", q)
+        assert any(f.kind == "move" and f.person == ent and f.target != ans
+                   for f in facts[:sup])
+    # qa2 ignores it, so a stale row is the old story there
+    assert M.babi_story(random.Random(3), "qa2", 8, stale=True) == \
+        M.babi_story(random.Random(3), "qa2", 8)
+
+
+def test_far_rows_put_the_support_fact_at_least_far_d_chunks_back():
+    tok = FakeTok()
+    filler = tok(" ".join(["word"] * 50), add_special_tokens=False).input_ids
+    ids = (filler * 100)[:8 * 128 + 1]
+    dists = set()
+    for seed in range(60):
+        new, meta = M.babi_row(ids, random.Random(seed), tok, n_chunks=8, margin=8,
+                               min_facts=4, max_facts=8, far=True)
+        assert len(new) == len(ids) and meta["far"]
+        assert meta["distance"] >= M.FAR_D
+        dists.add(meta["distance"])
+    assert dists == {5, 6, 7}
