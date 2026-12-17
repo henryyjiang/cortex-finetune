@@ -222,6 +222,81 @@ R d1 0.478, 5-8 0.151).
   python tools/stage1_reading.py --fb eval_results/pm/limbs/pm-babi-fb/keeprules \\
       --novel eval_results/pm/limbs/pm-babi-fb/novel \\
       --novel_age eval_results/pm/limbs/pm-babi-fb/novel_age
+
+Q11 (2026-12-17, written before any of its results; plan step 5).  Q9 WORKS IN
+CHAIN, Q10 USABLE.  Three limbs, 2,000 updates each from pm-babi-fb@48558 on
+data/pg19fw50_babifar_train_len4096 (half the stories >= 5 chunks back, 3 in 4
+qa1 rows with an earlier move of the asked person), seed 75, the same rows in
+the same order: -far (natural buffer, the twin), -farnovel (v2_keep_novel 3),
+-farage (+ carry_age_pos).  FAR=1 read-outs at 50558: the 800 qa1 items, by id
+with fb's keeprules/ (fb@48558, own carry) and novel/ (zero-update novelty).
+
+  Q11a  twin vs fb@48558: far-weighted training alone
+        guard R_twin(d = 1) >= GUARD_KEEP x R_fb(d = 1), else READ LOST;
+        own R 5-8 paired -> IMPROVES / ERODES / HOLDS
+  Q11b  novel vs twin
+        instrument  E fact rows held at 9+ exceed the twin's by INSTR_ROWS,
+                    else RULE NOT APPLIED
+        guard       R_novel(d = 1) >= GUARD_KEEP x R_twin(d = 1), else BROKEN
+        verdict     own R 5-8 novel - twin: CI above 0 and R_novel(5-8) >=
+                    RETAIN_TARGET (0.30) -> RETENTION WORKS; CI above 0 only ->
+                    HELPS, UNDER TARGET; CI below 0 HURTS; else NO CHANGE
+        reported    9+ and 2-4; trained - zero-update novel at 5-8 (did
+                    training keep the rule's gain: IMPROVES / ERODES / HOLDS)
+  Q11c  age vs novel
+        instrument  own NLL differs on >= half the items, else AGE NOT APPLIED
+        guard       R_age(d = 1) >= GUARD_KEEP x R_novel(d = 1), else AGE
+                    BREAKS THE READ
+        verdict     items whose carry holds an earlier move of the same person
+                    (conflict_own), d 5-8 and 9+ pooled: age - novel CI above 0
+                    -> AGE RESOLVES STALE; below 0 AGE HURTS STALE; else NO AGE
+                    EFFECT.  Clean items (same bands) with CI below 0 add
+                    ", COSTS CLEAN".
+  Q11d  text cost: paired training loss over the last 1,000 updates (49559-
+        50558), from the limb logs (train.py's per-update line; the same rows
+        per update, so it pairs; 4,096 text tokens per row dominate the one
+        answer): novel - twin and age - twin, mean and normal CI over updates.
+        CI above TEXT_BAR (+0.01 nats, plan problem 6) -> COST, else WITHIN BAR.
+  next  Q11b RETENTION WORKS / HELPS with its guard -> novelty keep goes into
+        the gate limb, with age if Q11c AGE RESOLVES STALE; Q11b NO CHANGE /
+        HURTS -> the zero-update gain did not survive training: a learned keep
+        score.  A COST on the winner is reported as memory's cost (or carry
+        dropout, problem 6).
+
+  python tools/stage1_reading.py --fb eval_results/pm/limbs/pm-babi-fb/keeprules \\
+      --novel eval_results/pm/limbs/pm-babi-fb/novel \\
+      --far_twin eval_results/pm/limbs/pm-babi-far/far \\
+      --far_novel eval_results/pm/limbs/pm-babi-farnovel/far \\
+      --far_age eval_results/pm/limbs/pm-babi-farage/far \\
+      --log_twin logs/Report-<twin>_9.out --log_novel ... --log_age ...
+
+Q12 (2026-12-17, written before any of its results; plan problem 4).  Henry
+held out the possession family.  -mix trains like -far (same branch point,
+seed, PG-19 rows, far / stale draws: pack seed 77) but its stories are qa1 qa2
+qa4 qa6 qa9 qa10 (data/pg19fw50_babimix_train_len4096); qa3 qa5 qa7 qa8 are
+never generated.  TRANSFER=1 read-outs on -mix and -far at 50558.  Q8's lesson:
+the candidate-normalised G moved on a confidently wrong model without recall,
+so the metric is calibration-free: T = top-1(carry) - top-1(no carry) per item;
+SPEC = the gold's change in candidate log-share minus the mean non-gold's
+(reported).  Pooled = mean of per-task means, items paired by id, normal CI.
+
+  instrument  on qa4 qa6 qa9 qa10, mix - twin pooled: in-view top-1 (0k, the
+              rows that fit) OR carry T at 1k-8k with CI above 0 (the twin may
+              already be near ceiling in view), else MIX NOT LEARNED (no read)
+  verdict     held out qa5 qa8 (named now, not re-derived from in view):
+              T mix - twin pooled: CI above 0 -> BROADER HELPS TRANSFER; CI
+              below 0 -> BROADER HURTS TRANSFER; else NO TRANSFER GAIN
+  reported    per task T (both models) and mix - twin; SPEC; qa8 with the
+              answer outside the final window (top-1 with carry); qa1 qa2 T
+              mix - twin (the mix sees them on a third of its rows); the new
+              tasks' T; held-out T by length
+  next        HELPS -> the gate limb trains on the mix; NO GAIN / HURTS ->
+              transfer is bounded by retention (Q8: it fades with length), not
+              task variety: keep qa1/qa2 and revisit in stage 3 on the step-5
+              winner; MIX NOT LEARNED -> a longer mix limb first.
+
+  python tools/stage1_reading.py --mix eval_results/pm/limbs/pm-babi-mix/transfer \\
+      --mix_twin eval_results/pm/limbs/pm-babi-far/transfer
 """
 from __future__ import annotations
 
@@ -243,6 +318,8 @@ TRAINED, HELD = ("qa1", "qa2"), tuple(f"qa{i}" for i in range(3, 11))   # Q8
 LENGTHS, FIT_MIN, WEAK_SHARE = ("1k", "2k", "4k", "8k"), 30, 0.5
 FAR, NEAR = range(5, 8), range(1, 8)
 Q7_NOVEL, INSTR_ROWS = 0.262, 0.5                 # Q9
+TEXT_BAR, TEXT_UPD = 0.01, range(49559, 50559)    # Q11d: last 1,000 updates
+MIX_TASKS, MIX_HELD = ("qa4", "qa6", "qa9", "qa10"), ("qa5", "qa8")   # Q12
 N_BOOT, SEED = 2000, 0
 
 
@@ -616,8 +693,19 @@ def gains(carry: dict, nocarry: dict) -> dict:
             continue
         a, b = cand_L(r), cand_L(o)
         if a is not None and b is not None:
-            out.setdefault(r["task"], {})[i] = (b - a, top1(r) - top1(o), r["bucket"])
+            out.setdefault(r["task"], {})[i] = (b - a, top1(r) - top1(o), r["bucket"], spec(r, o),
+                                                r.get("gold_in_final_window"), top1(r))
     return out
+
+
+def spec(r: dict, o: dict):
+    """Gold's change in candidate log-share (carry - no carry) minus the mean non-gold's."""
+    i, c = _gold(r, "cand_nll")
+    j, n = _gold(o, "cand_nll")
+    if i is None or j is None or len(c) < 2:
+        return None
+    d = [-(x - y) for x, y in zip(c, n)]   # the log-normaliser cancels in the difference
+    return d[i] - (sum(d) - d[i]) / (len(d) - 1)
 
 
 Q8_NEXT = {
@@ -745,6 +833,115 @@ def q9_next(r9: dict, r10: dict | None) -> str:
     return "train twin + novel only; the age code needs a gentler form first"
 
 
+def _guard(A: dict, B: dict):
+    a, b = R(A, "own", "1"), R(B, "own", "1")
+    return (a, b), a is not None and b is not None and b > 0 and a >= GUARD_KEEP * b
+
+
+def q11(twin: dict, fb: dict | None = None, novel: dict | None = None,
+        age: dict | None = None, zero_novel: dict | None = None) -> dict:
+    """Step 5: the three trained limbs (FAR=1 dirs) against each other and their branch point."""
+    out = {}
+    if fb:
+        d1, g = _guard(twin, fb)
+        e = own_diff(twin, fb, "5-8")
+        out["a"] = {"R_d1": d1, "guard": g, "far": e, "verdict": "READ LOST" if not g
+                    else sign(e[1], e[2], "IMPROVES", "ERODES", "HOLDS")}
+    if novel:
+        rn, rt = _rows(novel, "9+"), _rows(twin, "9+")
+        applied = rn is not None and rt is not None and rn >= rt + INSTR_ROWS
+        d1, g = _guard(novel, twin)
+        far, r_far = own_diff(novel, twin, "5-8"), R(novel, "own", "5-8")
+        helps = sign(far[1], far[2], "HELPS", "HURTS", "NO CHANGE")
+        v = ("RULE NOT APPLIED" if not applied else "BROKEN" if not g
+             else helps if helps != "HELPS"
+             else "RETENTION WORKS" if r_far is not None and r_far >= RETAIN_TARGET
+             else "HELPS, UNDER TARGET")
+        b = out["b"] = {"rows_9plus": (rn, rt), "R_d1": d1, "guard": g, "R_5_8": r_far, "far": far,
+                        "far_9plus": own_diff(novel, twin, "9+"),
+                        "near_2_4": own_diff(novel, twin, "2-4"), "verdict": v,
+                        "ok": v in ("RETENTION WORKS", "HELPS, UNDER TARGET")}
+        if zero_novel:
+            z = own_diff(novel, zero_novel, "5-8")
+            b.update(vs_zero=z, vs_zero_verdict=sign(z[1], z[2], "IMPROVES", "ERODES", "HOLDS"))
+    if age and novel:
+        ids = set(age) & set(novel)
+        moved = sum(abs(age[i]["own_nll"] - novel[i]["own_nll"]) > 1e-4 for i in ids)
+        d1, g = _guard(age, novel)
+        far = lambda c: own_diff(age, novel, "all", lambda it: it["distance"] >= 5 and _conflict(it) == c)  # noqa: E731
+        st, cl = far(True), far(False)
+        v = ("AGE NOT APPLIED" if not ids or moved < 0.5 * len(ids) else "AGE BREAKS THE READ"
+             if not g else sign(st[1], st[2], "AGE RESOLVES STALE", "AGE HURTS STALE", "NO AGE EFFECT"))
+        if v in ("AGE RESOLVES STALE", "AGE HURTS STALE", "NO AGE EFFECT") and cl[2] is not None and cl[2] < 0:
+            v += ", COSTS CLEAN"
+        out["c"] = {"moved": (moved, len(ids)), "R_d1": d1, "guard": g, "stale": st, "clean": cl,
+                    "far": own_diff(age, novel, "5-8"), "verdict": v}
+    return out
+
+
+def text_cost(log_arm: str, log_twin: str) -> dict:
+    """Q11d: paired per-update training loss, arm - twin, over TEXT_UPD (normal CI)."""
+    from compare_arms import read_log_series
+    a, t = read_log_series(log_arm), read_log_series(log_twin)
+    d = [a[u]["loss"] - t[u]["loss"] for u in TEXT_UPD if u in a and u in t]
+    pt, lo, hi, n = mean_ci({"all": d})
+    v = "n/a" if lo is None else "COST" if lo > TEXT_BAR else "WITHIN BAR"
+    return {"diff": (pt, lo, hi, n), "verdict": v}
+
+
+def q11_next(r: dict) -> str:
+    b, c = r.get("b"), r.get("c")
+    if b is None:
+        return "read -farnovel before deciding"
+    if b["verdict"] == "RULE NOT APPLIED" or (c or {}).get("verdict") == "AGE NOT APPLIED":
+        return "instrument: the rule never reached the trained buffer; fix and re-read"
+    if not b["ok"]:
+        return "the zero-update gain did not survive training: a learned keep score"
+    age = c is not None and c["verdict"].startswith("AGE RESOLVES STALE")
+    return "novelty keep goes into the gate limb" + (", with chunk-age positions" if age else "")
+
+
+def q12(mix: dict, twin: dict) -> dict:
+    """mix / twin: {'inview', 'carry', 'nocarry'} -> load_records dicts (Q12)."""
+    gm, gt = gains(mix["carry"], mix["nocarry"]), gains(twin["carry"], twin["nocarry"])
+
+    def paired(ts, j, sel=lambda v: True):
+        return mean_ci({t: [v[j] - gt[t][i][j] for i, v in gm.get(t, {}).items()
+                            if i in gt.get(t, {}) and sel(v) and None not in (v[j], gt[t][i][j])]
+                        for t in ts})
+
+    def iv(recs, t):
+        return {i: top1(r) for i, r in recs.items() if r.get("task") == t and r.get("bucket") == "0k"
+                and r.get("n_prime_chunks") == 0 and top1(r) is not None}
+
+    ivd = {}
+    for t in MIX_TASKS:
+        a, b = iv(mix["inview"], t), iv(twin["inview"], t)
+        ivd[t] = [a[i] - b[i] for i in a if i in b]
+    inst_iv, inst_T = mean_ci(ivd), paired(MIX_TASKS, 1)
+    learned = any(x[1] is not None and x[1] > 0 for x in (inst_iv, inst_T))
+    held = paired(MIX_HELD, 1)
+    v = ("MIX NOT LEARNED" if not learned else
+         sign(held[1], held[2], "BROADER HELPS TRANSFER", "BROADER HURTS TRANSFER", "NO TRANSFER GAIN"))
+    per = {t: {"T_mix": _mean(v[1] for v in gm.get(t, {}).values()),
+               "T_twin": _mean(v[1] for v in gt.get(t, {}).values()),
+               "T_diff": paired([t], 1), "SPEC_diff": paired([t], 3)}
+           for t in TRAINED + MIX_TASKS + HELD if t in gm or t in gt}
+    out_q8 = lambda g: _mean(v[5] for v in g.get("qa8", {}).values() if v[4] is False)  # noqa: E731
+    nxt = {"BROADER HELPS TRANSFER": "the gate limb trains on the mix",
+           "NO TRANSFER GAIN": "transfer is bounded by retention, not task variety: keep qa1/qa2, "
+                               "revisit in stage 3 on the step-5 winner",
+           "BROADER HURTS TRANSFER": "transfer is bounded by retention, not task variety: keep "
+                                     "qa1/qa2, revisit in stage 3 on the step-5 winner",
+           "MIX NOT LEARNED": "a longer mix limb first"}[v]
+    return {"instrument": {"inview": inst_iv, "T": inst_T}, "learned": learned, "held": held,
+            "held_spec": paired(MIX_HELD, 3), "trained": paired(TRAINED, 1),
+            "new": paired(MIX_TASKS, 1), "tasks": per,
+            "qa8_out_of_window_top1": (out_q8(gm), out_q8(gt)),
+            "by_length": {L: paired(MIX_HELD, 1, lambda x, L=L: x[2] == L) for L in LENGTHS},
+            "verdict": v, "next": nxt}
+
+
 def load_horizon(path: str, pads: set) -> dict:
     """depth -> {row: delta} for one channel, pad rows dropped."""
     with open(os.path.join(path, "results.json"), encoding="utf-8") as fh:
@@ -802,6 +999,14 @@ def main() -> int:
     p.add_argument("--fb", help="Q9: pm-babi-fb natural-buffer probe dir (keeprules/)")
     p.add_argument("--novel", help="Q9: pm-babi-fb novel dir (NOVEL=1 read-out)")
     p.add_argument("--novel_age", help="Q10: pm-babi-fb novel_age dir (NOVEL=1 NOVEL_AGE=1)")
+    p.add_argument("--far_twin", help="Q11: pm-babi-far far dir (FAR=1 read-out)")
+    p.add_argument("--far_novel", help="Q11: pm-babi-farnovel far dir")
+    p.add_argument("--far_age", help="Q11: pm-babi-farage far dir")
+    p.add_argument("--log_twin", help="Q11d: the -far limb's training log")
+    p.add_argument("--log_novel", help="Q11d: the -farnovel limb's training log")
+    p.add_argument("--log_age", help="Q11d: the -farage limb's training log")
+    p.add_argument("--mix", help="Q12: pm-babi-mix transfer dir (TRANSFER=1 read-out)")
+    p.add_argument("--mix_twin", help="Q12: pm-babi-far transfer dir")
     p.add_argument("--out", help="write the readings here as json")
     a = p.parse_args()
     res, twin = {}, load_items(a.twin) if a.twin else None
@@ -915,6 +1120,52 @@ def main() -> int:
                   f"  by stale move in the carry:\n{sp(r10)}\n  -> {r10['verdict']}")
         res["Q9_next"] = q9_next(r9, r10)
         print(f"  NEXT -> {res['Q9_next']}")
+    ci = lambda t: "n/a" if t is None or t[0] is None else f"{_f(t[0])} [{_f(t[1])}, {_f(t[2])}] n={t[3]}"  # noqa: E731
+    if a.far_twin:
+        ld = lambda d: load_items(d) if d else None  # noqa: E731
+        r = res["Q11"] = q11(load_items(a.far_twin), ld(a.fb), ld(a.far_novel), ld(a.far_age), ld(a.novel))
+        print("Q11 step 5, trained limbs at 50558 (own carry, R by distance)")
+        if "a" in r:
+            x = r["a"]
+            print(f"  a twin vs fb@48558: R d=1 {_f(x['R_d1'][0])} vs {_f(x['R_d1'][1])}  guard "
+                  f"{'ok' if x['guard'] else 'FAIL'}; 5-8 {ci(x['far'])} -> {x['verdict']}")
+        if "b" in r:
+            x = r["b"]
+            print(f"  b novel vs twin: E fact rows 9+ {_f(x['rows_9plus'][0])} vs {_f(x['rows_9plus'][1])}"
+                  f"\n    R d=1 {_f(x['R_d1'][0])} vs {_f(x['R_d1'][1])}  guard "
+                  f"{'ok' if x['guard'] else 'FAIL'}\n    R 5-8 {_f(x['R_5_8'])} (target {RETAIN_TARGET});"
+                  f" novel - twin {ci(x['far'])}\n    9+ {ci(x['far_9plus'])}; 2-4 {ci(x['near_2_4'])}")
+            if "vs_zero" in x:
+                print(f"    trained - zero-update novel 5-8 {ci(x['vs_zero'])} -> {x['vs_zero_verdict']}")
+            print(f"    -> {x['verdict']}")
+        if "c" in r:
+            x = r["c"]
+            print(f"  c age vs novel: own NLL moved on {x['moved'][0]}/{x['moved'][1]}\n    R d=1 "
+                  f"{_f(x['R_d1'][0])} vs {_f(x['R_d1'][1])}  guard {'ok' if x['guard'] else 'FAIL'}"
+                  f"\n    d >= 5, stale move in the carry {ci(x['stale'])}; clean {ci(x['clean'])}"
+                  f"\n    5-8 all {ci(x['far'])}\n    -> {x['verdict']}")
+        for name, log in (("novel", a.log_novel), ("age", a.log_age)):
+            if log and a.log_twin:
+                t = r[f"d {name}"] = text_cost(log, a.log_twin)
+                print(f"  d text cost {name} - twin, updates {TEXT_UPD.start}-{TEXT_UPD.stop - 1}: "
+                      f"{ci(t['diff'])} (bar +{TEXT_BAR}) -> {t['verdict']}")
+        res["Q11_next"] = q11_next(r)
+        print(f"  NEXT -> {res['Q11_next']}")
+    if a.mix and a.mix_twin:
+        ld = lambda d: {s: load_records(os.path.join(d, s)) for s in ("inview", "carry", "nocarry")}  # noqa: E731
+        r = res["Q12"] = q12(ld(a.mix), ld(a.mix_twin))
+        print(f"Q12 broader task mix vs twin (T = top-1 carry - no carry; held out {' '.join(MIX_HELD)})"
+              f"\n  instrument, {' '.join(MIX_TASKS)} mix - twin: in view top-1 "
+              f"{ci(r['instrument']['inview'])}; T {ci(r['instrument']['T'])}")
+        for t, x in r["tasks"].items():
+            print(f"  {t:<5} T mix {_f(x['T_mix'])}, twin {_f(x['T_twin'])}; mix - twin "
+                  f"{ci(x['T_diff'])}; SPEC {ci(x['SPEC_diff'])}")
+        q = r["qa8_out_of_window_top1"]
+        print(f"  held out T mix - twin {ci(r['held'])}; SPEC {ci(r['held_spec'])}\n"
+              f"  trained qa1 qa2 {ci(r['trained'])}; new tasks {ci(r['new'])}\n"
+              f"  qa8 answer outside the final window, top-1 with carry: mix {_f(q[0])}, twin {_f(q[1])}"
+              f"\n  held out by length: " + ", ".join(f"{L} {ci(g)}" for L, g in r["by_length"].items())
+              + f"\n  -> {r['verdict']}\n  NEXT -> {r['next']}")
     if a.horizon:
         pads = set(json.load(open(a.pads))) if a.pads else set()
         r = res["Q3"] = q3(load_horizon(os.path.join(a.horizon, "horizon_e"), pads),

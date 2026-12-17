@@ -155,4 +155,28 @@ for p in sys.argv[1:-1]:
     if hit < 0.9 * n:
         sys.exit(f"ERROR: frac 1.0 should end nearly every row in the prompt; {hit}/{n}")
 EOF
+
+# BABIMIX  data/pg19fw50_babimix_train_len4096  (2026-12-17, the task-mix limb,
+#        pm_limbs FROM_FB=1 TASK_MIX=1; read Q12).  The babifar recipe (same mix
+#        rows 16,000-31,999, far 0.5, stale 0.75, seed 77) with the stories drawn
+#        from qa1 qa2 qa4 qa6 qa9 qa10.  The possession family qa5 qa7 qa8 and qa3
+#        are never generated: transfer is read on qa5 + qa8 (Henry, 2026-12-17).
+#        The task draw consumes the rng differently from qa1/qa2 only, so the far
+#        and stale rows are not babifar's row for row, only in share.  Not in the
+#        "Where is" check above: qa4/qa6/qa9/qa10 ask other questions.
+MIX_OUT=data/pg19fw50_babimix_train_len4096
+if [ -d "$MIX_OUT" ]; then
+    echo "exists, skipping: $MIX_OUT"
+else
+    python tools/prepare_recall_mix.py --data "$MIX" --tokenizer "$TOK" \
+        --out "$MIX_OUT" --start_row 16000 --max_rows 16000 --format babi --frac 1.0 \
+        --n_chunks 8 --babi_far 0.5 --babi_stale 0.75 --seed 77 \
+        --babi_tasks qa1,qa2,qa4,qa6,qa9,qa10
+fi
+python tools/check_pack.py --data "$MIX_OUT" --steps 2000 --batch_size 4
+# replay each story to its answer, and the far / stale / task shares (the limb repeats this)
+python tools/check_babi_pack.py --data "$FAR_OUT" --tokenizer "$TOK" \
+    --expect_far 0.5 --expect_stale 0.75 --tasks qa1,qa2 || exit 1
+python tools/check_babi_pack.py --data "$MIX_OUT" --tokenizer "$TOK" \
+    --expect_far 0.5 --expect_stale 0.75 --tasks qa1,qa2,qa4,qa6,qa9,qa10 || exit 1
 echo "packs ready."

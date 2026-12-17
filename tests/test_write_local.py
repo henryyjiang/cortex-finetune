@@ -205,7 +205,16 @@ def test_the_readout_rebuilds_the_write_from_the_diag(tmp_path):
     assert _wsets(tmp_path, [{"z_write_width": 16, "z_write_segments": 4}]).stdout.strip() \
         == "--set write_segments=4 --set write_global=4 --set write_margin=16"
     assert _wsets(tmp_path, [{"z_write_width": 4}, {"z_write_width": 16}]).returncode == 1
+    # step 5 (2026-12-17): novelty keep and its ages come back from the diag
+    assert _wsets(tmp_path, [{"v2_keep_novel": 0, "z_carry_age_buckets": 0}]).stdout.strip() == ""
+    assert _wsets(tmp_path, [{"v2_keep_novel": 3}]).stdout.strip() == "--set v2_keep_novel=3"
+    assert _wsets(tmp_path, [{"v2_keep_novel": 3, "z_carry_age_buckets": 17}]).stdout.strip() \
+        == "--set v2_keep_novel=3 --set carry_age_pos=true"
+    assert _wsets(tmp_path, [{"v2_keep_novel": 3}, {"v2_keep_novel": 4}]).returncode == 1
     r = _read("pace/pm_limb_readout.sbatch")
+    i = r.index('if [ "${NOVEL:-}" = "1" ] || [ "${FAR:-}" = "1" ]; then')
+    blk = r[i:r.index("exit $RC_ALL", i)]
+    assert 'NOUT="$RES/far"' in blk and "one read-out per job" in blk
     i = r.index('if [ "${ANATOMY:-}" = "1" ]')
     assert i < r.index('step "val NLL pg19"')
     blk = r[i:r.index("exit $RC_ALL", i)]

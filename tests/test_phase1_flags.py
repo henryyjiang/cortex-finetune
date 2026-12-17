@@ -183,7 +183,7 @@ def test_babi_rowdrop_is_wired_through_both_launchers():
     assert args.index('"$ROWDROP_P"') + 1 == 14 and "float(sys.argv[14])" in s
 
 
-def _run_limb_gate(tmp_path, limb, rows, p="0.5", local="0", width="16"):
+def _run_limb_gate(tmp_path, limb, rows, p="0.5", local="0", width="16", keep="0", age="0"):
     """pm_limbs.sbatch's GATE heredoc, run as the launcher runs it."""
     import json
     import subprocess
@@ -193,7 +193,7 @@ def _run_limb_gate(tmp_path, limb, rows, p="0.5", local="0", width="16"):
     diag = tmp_path / "cortex_diag.jsonl"
     diag.write_text("".join(json.dumps(r) + "\n" for r in rows))
     args = [str(diag), limb, "78.9", "0.5", "82", "0.75", "inherited", "independent",
-            "0.25", "1.0", "512", "prev", "false", p, local, width]
+            "0.25", "1.0", "512", "prev", "false", p, local, width, keep, age]
     return subprocess.run([sys.executable, "-c", gate, *args], capture_output=True, text=True)
 
 
@@ -218,3 +218,40 @@ def test_the_limb_gate_checks_the_measured_row_drop(tmp_path):
     babi = _run_limb_gate(tmp_path, "babi", _babi_diag(0.5, 32))
     assert babi.returncode == 1 and "never drops rows" in babi.stdout
     assert _run_limb_gate(tmp_path, "babi", _babi_diag(0.0, 0)).returncode == 0
+
+
+# -- step 5 (2026-12-17): FROM_FB limbs, novelty keep + age in the gate ----------
+
+def test_from_fb_wires_the_step5_and_mix_limbs():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    s = open(os.path.join(root, "pace/pm_limbs.sbatch"), encoding="utf-8").read()
+    assert '[ -n "$FROM_FB" ] && BRANCH_PATH="$OUT_DIR/pm-babi-fb/checkpoint_$PARENT_STEP"' in s
+    assert '[ "$KEEP_NOVEL" != "0" ] && READ="$READ --cortex.v2_keep_novel $KEEP_NOVEL"' in s
+    assert '[ -n "$AGE_POS" ] && READ="$READ --cortex.carry_age_pos true" ;;' in s
+    assert "BABI_DATA=data/pg19fw50_babifar_train_len4096" in s
+    assert "BABI_DATA=data/pg19fw50_babimix_train_len4096" in s
+    assert "PACK_TASKS=qa1,qa2,qa4,qa6,qa9,qa10" in s
+    assert "python tools/check_babi_pack.py --data \"$DATA_PATH\"" in s
+    # FROM_FB starts the new pack fresh: only FROM_BABI keeps the parent's cursor
+    assert '[ -n "$FROM_BABI" ] && CHAIN="$CHAIN --branch_keep_data_position true"' in s
+    assert "FROM_FB" not in s[s.index("CHAIN=\"--branch_path"):s.index("if [ -n \"$RESUME_PATH\" ]")]
+    # the knobs are refused off a FROM_FB limb, and age needs the novelty record
+    assert 'echo "KEEP_NOVEL / AGE_POS / TASK_MIX are FROM_FB=1 limbs"; exit 1' in s
+    assert "AGE_POS=1 reads ages off the novelty buffer's record: it needs KEEP_NOVEL" in s
+
+
+def test_the_limb_gate_checks_novelty_keep_and_its_ages(tmp_path):
+    rows = _babi_diag(0.0, 0)
+    novel = [dict(r, v2_keep_novel=3) for r in rows]
+    ok = _run_limb_gate(tmp_path, "babi", novel, keep="3")
+    assert ok.returncode == 0 and "E keeps by novelty" in ok.stdout, ok.stdout + ok.stderr
+    assert _run_limb_gate(tmp_path, "babi", rows, keep="3").returncode == 1        # flag lost
+    assert _run_limb_gate(tmp_path, "babi", novel).returncode == 1                 # rule without the flag
+    aged = [dict(r, z_carry_age_buckets=17) for r in novel]                        # 1 + ceil(48 / 3)
+    ok = _run_limb_gate(tmp_path, "babi", aged, keep="3", age="1")
+    assert ok.returncode == 0 and "carry_age_pos on: [17]" in ok.stdout, ok.stdout + ok.stderr
+    classes = [dict(r, z_carry_age_buckets=4) for r in novel]                      # the slot-class ages
+    bad = _run_limb_gate(tmp_path, "babi", classes, keep="3", age="1")
+    assert bad.returncode == 1 and "not the novelty buffer's record" in bad.stdout
+    assert _run_limb_gate(tmp_path, "babi", novel, keep="3", age="1").returncode == 1   # age never on
+    assert _run_limb_gate(tmp_path, "babi", aged, keep="3").returncode == 1             # age without the flag

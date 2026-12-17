@@ -337,3 +337,125 @@ def test_q10_age_guard_and_instrument():
     assert s1.q9_next(r9, s1.q10(_novel(0.4, 2.3, seed=3), novel)).startswith("train from fb")
     assert "twin + novel only" in s1.q9_next(
         r9, s1.q10(_novel(0.4, 2.3, seed=3, d1=0.2), novel))
+
+
+# -- Q11 / Q12 (2026-12-17): step-5 trained limbs, the broader task mix --------
+
+def _aged(novel_seed: int, stale: float, clean: float) -> dict:
+    """novel-like items; at d >= 5 the age read recovers `stale` more on items whose
+    carry holds a stale move and `clean` more on the others."""
+    items = _novel(0.4, 2.3, seed=novel_seed)
+    for it in items.values():
+        if it["distance"] >= 5:
+            it["own_nll"] -= stale if it["restore"]["conflict_own"] else clean
+    return items
+
+
+def test_q11_retention_target_guard_and_rule_instrument():
+    twin, fb, zero = _novel(0.15, 0.6), _novel(0.15, 0.6, seed=5), _novel(0.3, 2.3, seed=6)
+    r = s1.q11(twin, fb, _novel(0.4, 2.3, seed=1), zero_novel=zero)
+    assert r["a"]["verdict"] == "HOLDS"
+    assert r["b"]["verdict"] == "RETENTION WORKS" and r["b"]["vs_zero_verdict"] == "IMPROVES"
+    assert s1.q11(twin, novel=_novel(0.25, 2.3, seed=1))["b"]["verdict"] == "HELPS, UNDER TARGET"
+    assert s1.q11(twin, novel=_novel(0.4, 0.6, seed=1))["b"]["verdict"] == "RULE NOT APPLIED"
+    assert s1.q11(twin, novel=_novel(0.4, 2.3, seed=1, d1=0.2))["b"]["verdict"] == "BROKEN"
+    assert s1.q11(twin, novel=_novel(0.15, 2.3, seed=2))["b"]["verdict"] == "NO CHANGE"
+    assert s1.q11(_novel(0.15, 0.6, d1=0.2), fb)["a"]["verdict"] == "READ LOST"
+
+
+def test_q11_age_is_read_on_the_stale_items_and_flags_a_clean_cost():
+    twin, novel = _novel(0.15, 0.6), _novel(0.4, 2.3, seed=1)
+    r = s1.q11(twin, novel=novel, age=_aged(3, 0.2, 0.0))
+    assert r["c"]["verdict"] == "AGE RESOLVES STALE"
+    assert s1.q11_next(r) == "novelty keep goes into the gate limb, with chunk-age positions"
+    assert s1.q11(twin, novel=novel, age=_aged(3, 0.2, -0.2))["c"]["verdict"] == \
+        "AGE RESOLVES STALE, COSTS CLEAN"
+    assert s1.q11(twin, novel=novel, age=_aged(3, 0.0, 0.0))["c"]["verdict"] == "NO AGE EFFECT"
+    assert s1.q11(twin, novel=novel, age=_aged(1, 0.0, 0.0))["c"]["verdict"] == "AGE NOT APPLIED"
+    r = s1.q11(twin, novel=_novel(0.15, 2.3, seed=2))
+    assert s1.q11_next(r).startswith("the zero-update gain did not survive")
+
+
+def _log(path, loss):
+    path.write_text("".join(
+        f"GPU: cuda:0 | Step: {2 * u} | Updates: {u} | Time/step: 1.0 | Tok/sec=  100.0 | "
+        f"Loss: {loss(u):.4f} / log-ppl: 1.0 | Grad-Norm 1.0\n" for u in range(48559, 50559)))
+    return str(path)
+
+
+def test_q11_text_cost_pairs_updates_over_the_last_thousand(tmp_path):
+    rng = random.Random(0)
+    base = {u: 2.5 + rng.gauss(0, 0.2) for u in range(48559, 50559)}
+    twin = _log(tmp_path / "t.out", lambda u: base[u])
+    # the first 1,000 updates are ignored, however bad
+    late = _log(tmp_path / "a.out", lambda u: base[u] + (0.5 if u < 49559 else 0.03))
+    r = s1.text_cost(late, twin)
+    assert r["verdict"] == "COST" and r["diff"][3] == 1000 and abs(r["diff"][0] - 0.03) < 1e-3
+    early = _log(tmp_path / "b.out", lambda u: base[u] + (0.5 if u < 49559 else 0.0))
+    assert s1.text_cost(early, twin)["verdict"] == "WITHIN BAR"
+
+
+def _mix_models(mix_new, mix_held, twin_new=(0.2, 0.2), twin_held=(0.2, 0.2), mix_story=0.6):
+    """p(gold) (carry, no carry) per task group; 0.2 leaves the gold off top-1, 0.5 puts it on."""
+    def m(new, held, story, seed):
+        cp = {**{t: (0.5, 0.2) for t in s1.TRAINED}, **{t: new for t in s1.MIX_TASKS},
+              **{t: held for t in s1.MIX_HELD}}
+        sp = {**{t: 0.6 for t in s1.TRAINED + s1.HELD}, **{t: story for t in s1.MIX_TASKS}}
+        return _model(cp, story_p=sp, seed=seed)
+    return m(mix_new, mix_held, mix_story, 0), m(twin_new, twin_held, 0.6, 1)
+
+
+def test_q12_held_out_transfer_needs_the_mix_learned():
+    mix, twin = _mix_models((0.5, 0.2), (0.5, 0.2))
+    r = s1.q12(mix, twin)
+    assert r["learned"] and r["verdict"] == "BROADER HELPS TRANSFER"
+    assert r["held"][1] > 0 and r["held_spec"][1] > 0 and set(r["by_length"]) == set(s1.LENGTHS)
+    assert s1.q12(*_mix_models((0.5, 0.2), (0.2, 0.2)))["verdict"] == "NO TRANSFER GAIN"
+    assert s1.q12(*_mix_models((0.5, 0.2), (0.2, 0.5)))["verdict"] == "BROADER HURTS TRANSFER"
+    r = s1.q12(*_mix_models((0.2, 0.2), (0.5, 0.2)))
+    assert r["verdict"] == "MIX NOT LEARNED" and r["next"] == "a longer mix limb first"
+    # learning the new tasks in view alone is enough for the instrument
+    mix, twin = _mix_models((0.2, 0.2), (0.5, 0.2))
+    for rec in twin["inview"].values():
+        if rec["task"] in s1.MIX_TASKS:
+            rec["cand_nll"] = rec["cand_nll"][1:] + rec["cand_nll"][:1]   # gold no longer top-1
+    assert s1.q12(mix, twin)["verdict"] == "BROADER HELPS TRANSFER"
+
+
+def test_spec_is_zero_when_every_candidate_moves_alike():
+    a, b = _r("qa5", "1k", 0, 0.5), _r("qa5", "1k", 0, 0.5)
+    b["cand_nll"] = [x + 0.7 for x in a["cand_nll"]]
+    assert abs(s1.spec(a, b)) < 1e-12
+    assert s1.spec(_r("qa5", "1k", 0, 0.6), _r("qa5", "1k", 0, 0.3)) > 0
+
+
+def _write_items(d, items):
+    d.mkdir(parents=True)
+    (d / "items.jsonl").write_text("\n".join(json.dumps(v) for v in items.values()) + "\n")
+    return str(d)
+
+
+def test_q11_and_q12_cli(tmp_path, capsys, monkeypatch):
+    rng = random.Random(0)
+    base = {u: 2.5 + rng.gauss(0, 0.2) for u in range(48559, 50559)}
+    args = ["x", "--fb", _write_items(tmp_path / "fb", _novel(0.15, 0.6, seed=5)),
+            "--novel", _write_items(tmp_path / "zero", _novel(0.3, 2.3, seed=6)),
+            "--far_twin", _write_items(tmp_path / "twin", _novel(0.15, 0.6)),
+            "--far_novel", _write_items(tmp_path / "nv", _novel(0.4, 2.3, seed=1)),
+            "--far_age", _write_items(tmp_path / "age", _aged(3, 0.2, 0.0)),
+            "--log_twin", _log(tmp_path / "t.out", lambda u: base[u]),
+            "--log_novel", _log(tmp_path / "n.out", lambda u: base[u] + 0.002),
+            "--log_age", _log(tmp_path / "g.out", lambda u: base[u] + 0.03)]
+    for name, m in zip(("mix", "mtwin"), _mix_models((0.5, 0.2), (0.5, 0.2))):
+        for sub, recs in (("inview", m["inview"]), ("carry/b1k", m["carry"]), ("nocarry/b1k", m["nocarry"])):
+            d = tmp_path / name / sub
+            d.mkdir(parents=True)
+            (d / "records.jsonl").write_text("\n".join(json.dumps(r) for r in recs.values()) + "\n")
+    args += ["--mix", str(tmp_path / "mix"), "--mix_twin", str(tmp_path / "mtwin")]
+    monkeypatch.setattr(sys, "argv", args)
+    assert s1.main() == 0
+    out = capsys.readouterr().out
+    for s in ("-> RETENTION WORKS", "-> AGE RESOLVES STALE", "d text cost novel - twin",
+              "-> WITHIN BAR", "-> COST", "NEXT -> novelty keep goes into the gate limb, with chunk-age",
+              "-> BROADER HELPS TRANSFER", "qa8 answer outside the final window"):
+        assert s in out, s

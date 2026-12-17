@@ -172,7 +172,8 @@ FAR_D = 5      # --babi_far rows: every fact >= this many chunks before the ques
 
 
 def babi_row(ids, rng: random.Random, tok, n_chunks: int, margin: int,
-             min_facts: int, max_facts: int, far: bool = False, stale: bool = False):
+             min_facts: int, max_facts: int, far: bool = False, stale: bool = False,
+             tasks: tuple = ("qa1", "qa2")):
     """One augmented row (length preserved) -> (new_ids, meta).  Facts go at
     random token positions over EVERY chunk, story order = position order,
     clear of chunk edges by `margin`; the eval prompt + answer overwrite the
@@ -180,13 +181,19 @@ def babi_row(ids, rng: random.Random, tok, n_chunks: int, margin: int,
     split_context puts it.  meta['distance'] is the support fact's chunk
     distance from the last chunk (0 = the answer is in the window).
     far: the whole story sits in chunks 0..n_chunks-1-FAR_D (drift included),
-    so the support fact is >= FAR_D chunks back.  stale: babi_story's."""
+    so the support fact is >= FAR_D chunks back.  stale: babi_story's.
+    tasks: drawn uniformly per row; qa4/qa6/qa9/qa10 come from babi_tasks.py
+    (the task-mix pack), the default draws exactly as the old packs did."""
     _, build_suffix = _babi_vocab()
     row_len = len(ids)
     chunk_len = (row_len - 1) // n_chunks
-    task = rng.choice(("qa1", "qa2"))
-    sents, q, ans, sup = babi_story(rng, task, rng.randint(min_facts, max_facts),
-                                    stale=stale)
+    task = rng.choice(tasks)
+    n = rng.randint(min_facts, max_facts)
+    if task in ("qa1", "qa2"):
+        sents, q, ans, sup = babi_story(rng, task, n, stale=stale)
+    else:
+        import babi_tasks
+        sents, q, ans, sup = babi_tasks.story(rng, task, n)
     probe = tok(build_suffix(task, q) + " " + ans,
                 add_special_tokens=False).input_ids
     facts = [tok(" " + s, add_special_tokens=False).input_ids for s in sents]
@@ -248,6 +255,9 @@ def main() -> int:
     ap.add_argument("--babi_stale", type=float, default=0.0,
                     help="share of babi qa1 rows whose asked person also moved "
                          "earlier to another room (an out-of-date answer)")
+    ap.add_argument("--babi_tasks", default="qa1,qa2",
+                    help="tasks drawn per babi row: qa1 qa2 and babi_tasks.MIX_TASKS "
+                         "(qa4 qa6 qa9 qa10); the held-out qa3 qa5 qa7 qa8 are refused")
     ap.add_argument("--start_row", type=int, default=0,
                     help="skip this many rows of --data first (a pack on text "
                          "an earlier pack did not use)")
@@ -315,6 +325,11 @@ def main() -> int:
         return {"input_ids": new_ids}
 
     lo_f, hi_f = (int(v) for v in args.babi_facts.split(","))
+    babi_tasks = tuple(args.babi_tasks.split(","))
+    import babi_tasks as BT
+    bad = [t for t in babi_tasks if t not in ("qa1", "qa2") + BT.MIX_TASKS]
+    if bad:
+        raise SystemExit(f"--babi_tasks {bad}: not generated (held out: {BT.HELD_OUT})")
 
     def augment_babi(row, idx):
         rng = random.Random(args.seed * 1_000_003 + idx)  # per-row, order-stable
@@ -330,7 +345,7 @@ def main() -> int:
         far = args.babi_far > 0 and rng.random() < args.babi_far
         stale = args.babi_stale > 0 and rng.random() < args.babi_stale
         new_ids, meta = babi_row(ids, rng, tok, args.n_chunks, args.margin,
-                                 lo_f, hi_f, far=far, stale=stale)
+                                 lo_f, hi_f, far=far, stale=stale, tasks=babi_tasks)
         stats["augmented"] += 1
         d = f"{meta['task']}_d{min(meta['distance'], 7)}"
         stats[d] = stats.get(d, 0) + 1
@@ -342,8 +357,10 @@ def main() -> int:
 
     # num_proc=1 by default: the stats dict and rng-by-idx stay exact; the map
     # is tokenizer-bound but cheap (facts/probes are ~20 tokens each).
+    # None, not 1: datasets 4.x runs num_proc=1 in a worker process, so the
+    # stats dict came back all zeros (babi + babifar packs, 2026-12-17)
     out = ds.map(augment_babi if args.format == "babi" else augment,
-                 with_indices=True, num_proc=args.num_proc)
+                 with_indices=True, num_proc=args.num_proc if args.num_proc > 1 else None)
     out.save_to_disk(args.out)
     print(f"saved {len(out)} rows -> {args.out}")
     print(f"stats: {stats}")

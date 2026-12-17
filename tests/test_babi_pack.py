@@ -92,3 +92,84 @@ def test_far_rows_put_the_support_fact_at_least_far_d_chunks_back():
         assert meta["distance"] >= M.FAR_D
         dists.add(meta["distance"])
     assert dists == {5, 6, 7}
+
+
+# -- task-mix pack (2026-12-17): babi_tasks.py + tools/check_babi_pack.py --------
+
+import babi_tasks as BT  # noqa: E402
+import check_babi_pack as C  # noqa: E402
+
+
+@pytest.mark.parametrize("task", BT.MIX_TASKS)
+def test_mix_stories_replay_to_their_answer_and_stay_balanced(task):
+    answers = set()
+    for seed in range(300):
+        rng = random.Random(seed)
+        sents, q, ans, sup = BT.story(rng, task, rng.randint(4, 12))
+        facts = BT.parse(task, " ".join(sents))
+        assert len(facts) == len(sents)
+        a, support = BT.answer(task, facts, BT.parse_question(task, q))
+        assert a == ans and max(support) == sup
+        answers.add(ans)
+    want = {"qa4": set(D.LOCATIONS), "qa6": {"yes", "no"}, "qa9": {"yes", "no"},
+            "qa10": {"yes", "no", "maybe"}}[task]
+    assert answers == want
+
+
+def test_held_out_tasks_are_never_generated():
+    for t in BT.HELD_OUT:
+        with pytest.raises(ValueError, match="held out"):
+            BT.story(random.Random(0), t, 6)
+
+
+def _filler_row(tok):
+    filler = tok(" ".join(["word"] * 50), add_special_tokens=False).input_ids
+    return (filler * 100)[:8 * 128 + 1]
+
+
+def test_the_default_task_draw_is_the_old_packs():
+    tok = FakeTok()
+    ids = _filler_row(tok)
+    for seed in range(20):
+        a = M.babi_row(ids, random.Random(seed), tok, 8, 8, 4, 8, far=seed % 2 == 0, stale=True)
+        b = M.babi_row(ids, random.Random(seed), tok, 8, 8, 4, 8, far=seed % 2 == 0, stale=True,
+                       tasks=("qa1", "qa2"))
+        assert a == b
+
+
+@pytest.mark.parametrize("tasks", [("qa1", "qa2"), ("qa1", "qa2") + BT.MIX_TASKS])
+def test_the_pack_check_reads_back_what_the_generator_wrote(tasks):
+    tok = FakeTok()
+    ids = _filler_row(tok)
+    metas, seen = [], set()
+    for seed in range(120):
+        far, stale = seed % 2 == 0, seed % 4 != 3
+        new, meta = M.babi_row(ids, random.Random(seed), tok, 8, 8, 4, 8, far=far,
+                               stale=stale, tasks=tasks)
+        got = C.row_meta(new, tok, n_chunks=8)
+        assert got["ok"] and got["task"] == meta["task"] and got["answer"] == meta["answer"]
+        assert got["distance"] == meta["distance"]
+        # forced rows must read far / stale; a natural row can be either too
+        if meta["far"]:
+            assert got["far"]
+        if meta["stale"]:
+            assert got["stale"]
+        metas.append(got)
+        seen.add(meta["task"])
+    assert seen == set(tasks)
+    s = C.summarize(metas)
+    assert s["ok"] == 1.0 and 0.5 <= s["far"] < 0.6
+    assert C.verdict(s, expect_far=0.5, expect_stale=0.75, tasks=tasks, tol=0.1) == []
+    assert C.verdict(s, expect_far=0.9)                    # a wrong far share fails
+    assert C.verdict(s, tasks=("qa1",))                    # the wrong task set fails
+
+
+def test_the_pack_check_flags_a_held_out_task_in_a_training_row():
+    from eval_babilong import build_suffix
+    tok = FakeTok()
+    ids = _filler_row(tok)
+    probe = tok(build_suffix("qa8", "What is Mary carrying?") + " nothing",
+                add_special_tokens=False).input_ids
+    got = C.row_meta(ids[:len(ids) - len(probe)] + probe, tok)
+    assert got["task"] == "qa8" and not got["ok"]
+    assert C.verdict(C.summarize([got]), tasks=("qa1", "qa2"))

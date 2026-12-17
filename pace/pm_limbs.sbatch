@@ -96,6 +96,26 @@
 #               Henry's 10-20% (plan problem 1a).  Read each with
 #               pm_limb_readout RESTORE=1 STOP_BABI=48558, then
 #               tools/stage1_reading.py, PRE-REGISTERED there before any result.
+#   FROM_FB=1 (2026-12-17, long-term plan step 5 + the task-mix limb): branch
+#               pm-babi-fb@48558 (pm-babi@46558 is gone), babi only.  A fresh
+#               pack, so no cursor carry-over: seed 75's order of the new pack
+#               from row 0, the same rows in the same order for every FROM_FB
+#               limb (losses pair per update).  Stop 50558, midpoint 49558.
+#               The pack is replayed first (tools/check_babi_pack.py: task
+#               shares, far 0.5, stale 0.75) and the limb refuses on a miss.
+#     KEEP_NOVEL=k  --cortex.v2_keep_novel k: E keeps each older chunk's k
+#                   most-moved rows (Q9 WORKS IN CHAIN at zero updates)
+#     AGE_POS=1     + --cortex.carry_age_pos true (ages from the novelty
+#                   buffer's record, so it needs KEEP_NOVEL; Q10 USABLE)
+#     TASK_MIX=1    data/pg19fw50_babimix_train_len4096: qa1 qa2 qa4 qa6 qa9
+#                   qa10, the possession family qa5 qa7 qa8 (and qa3) held out
+#                   (Henry 2026-12-17); the natural buffer, read against -far
+#     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,RUN_SUFFIX=-far pace/pm_limbs.sbatch
+#     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,KEEP_NOVEL=3,RUN_SUFFIX=-farnovel pace/pm_limbs.sbatch
+#     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,KEEP_NOVEL=3,AGE_POS=1,RUN_SUFFIX=-farage pace/pm_limbs.sbatch
+#     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,TASK_MIX=1,RUN_SUFFIX=-mix pace/pm_limbs.sbatch
+#               Read: FAR=1 (Q11) on -far/-farnovel/-farage, TRANSFER=1 (Q12)
+#               on -far and -mix, all STOP_BABI=50558 (tools/stage1_reading.py).
 #   All are read against babi (same branch, pack, seed: losses pair per
 #   update) and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
 #   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
@@ -328,6 +348,31 @@ if [ -n "$FROM_BABI" ]; then
         echo "FROM_BABI=1 continues babi's seed-75 permutation; LIMB_SEED=$LIMB_SEED reads other rows"; exit 1; }
     PARENT_STEP=46558
 fi
+# FROM_FB=1 (header): branch pm-babi-fb@48558 on a fresh pack (step 5, task mix).
+FROM_FB=${FROM_FB:-}
+KEEP_NOVEL=${KEEP_NOVEL:-0}
+AGE_POS=${AGE_POS:-}
+TASK_MIX=${TASK_MIX:-}
+if [ -n "$FROM_FB" ]; then
+    [ "$LIMB" = "babi" ] || { echo "FROM_FB=1 is for babi (--array=9), not $LIMB"; exit 1; }
+    [ -z "$FROM_BABI" ] || { echo "FROM_FB=1 and FROM_BABI=1: pick one branch point"; exit 1; }
+    [ -n "${RUN_SUFFIX:-}" ] || {
+        echo "FROM_FB=1 needs a RUN_SUFFIX: without one it would write into pm-babi"; exit 1; }
+    [ "${LIMB_SEED:-75}" = "75" ] || {
+        echo "FROM_FB=1 limbs pair on seed 75's order of the pack; LIMB_SEED=$LIMB_SEED breaks it"; exit 1; }
+    PARENT_STEP=48558
+    BABI_DATA=data/pg19fw50_babifar_train_len4096
+    PACK_TASKS=qa1,qa2
+    if [ -n "$TASK_MIX" ]; then
+        BABI_DATA=data/pg19fw50_babimix_train_len4096
+        PACK_TASKS=qa1,qa2,qa4,qa6,qa9,qa10
+    fi
+elif [ "$KEEP_NOVEL" != "0" ] || [ -n "$AGE_POS" ] || [ -n "$TASK_MIX" ]; then
+    echo "KEEP_NOVEL / AGE_POS / TASK_MIX are FROM_FB=1 limbs"; exit 1
+fi
+if [ -n "$AGE_POS" ] && [ "$KEEP_NOVEL" = "0" ]; then
+    echo "AGE_POS=1 reads ages off the novelty buffer's record: it needs KEEP_NOVEL"; exit 1
+fi
 # WRITE_LOCAL / WRITE_W (header): one write change per limb, babi from babi only.
 WRITE_LOCAL=${WRITE_LOCAL:-}
 WRITE_W=${WRITE_W:-16}
@@ -390,6 +435,7 @@ esac
 BRANCH_PATH="cortex-5b/$PARENT_RUN/checkpoint_$PARENT_STEP"
 [ -n "$IS_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-v2capwarm-long/checkpoint_$PARENT_STEP"
 [ -n "$FROM_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-babi/checkpoint_$PARENT_STEP"
+[ -n "$FROM_FB" ] && BRANCH_PATH="$OUT_DIR/pm-babi-fb/checkpoint_$PARENT_STEP"
 RUN_NAME=pm-${LIMB}${RUN_SUFFIX:-}
 
 [ -f "$BRANCH_PATH/chkpt.pt" ] || { echo "ERROR: no chkpt.pt under $BRANCH_PATH"; exit 1; }
@@ -430,6 +476,11 @@ PACK_ARGS=""
 [ -n "$FROM_BABI" ] && PACK_ARGS="--resume_rows $BABI_ROWS_READ --margin 1.0"
 python tools/check_pack.py --data "$DATA_PATH" --steps "$CELL_STEPS" \
     --batch_size "$LIMB_BATCH" $PACK_ARGS || { echo "REFUSING: pack too small"; exit 1; }
+if [ -n "$FROM_FB" ]; then
+    python tools/check_babi_pack.py --data "$DATA_PATH" --tokenizer "$MODEL" \
+        --expect_far 0.5 --expect_stale 0.75 --tasks "$PACK_TASKS" \
+        || { echo "REFUSING: $DATA_PATH is not the pack this limb pre-registered"; exit 1; }
+fi
 
 if [ "$LIMB" = "recall_ctrl" ] || [ "$LIMB" = "babi_ctrl" ]; then
     ARM_ARGS="--cortex.use_memory false"
@@ -475,7 +526,9 @@ else
         babi_rowdrop) READ="$READ --cortex.carry_row_dropout $ROWDROP_P" ;;
         babi)
             [ -n "$WRITE_LOCAL" ] && READ="$READ --cortex.write_segments 4 --cortex.write_global 4 --cortex.write_margin 16"
-            [ "$WRITE_W" != "16" ] && READ="$READ --cortex.accum_vecs $WRITE_W --cortex.accum_max $(( WRITE_W * CROSS_CHUNKS ))" ;;
+            [ "$WRITE_W" != "16" ] && READ="$READ --cortex.accum_vecs $WRITE_W --cortex.accum_max $(( WRITE_W * CROSS_CHUNKS ))"
+            [ "$KEEP_NOVEL" != "0" ] && READ="$READ --cortex.v2_keep_novel $KEEP_NOVEL"
+            [ -n "$AGE_POS" ] && READ="$READ --cortex.carry_age_pos true" ;;
         babi_distill) READ="$READ --cortex.distill_lambda $DISTILL_LAMBDA --cortex.distill_prev_tokens $DISTILL_PREV --cortex.distill_teacher_carry $DISTILL_CARRY --cortex.distill_frozen_teacher $DISTILL_FROZEN --cortex.distill_ramp_steps $DISTILL_RAMP" ;;
     esac
     ARM_ARGS="$ARM_ARGS $READ"
@@ -564,7 +617,7 @@ fi
 # 0.250 -> 0.264; job 16397263_9 failed on it), so there is no init to check.
 BETA0=$V2_AGE_PRIOR
 { [ -n "$IS_BABI" ] || [ -n "$RESUME_PATH" ]; } && BETA0=inherited
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" <<'GATE'
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" "$KEEP_NOVEL" "${AGE_POS:-0}" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), sys.argv[7], sys.argv[8]
@@ -647,9 +700,24 @@ elif cdv and max(cdv) != 0.0:
     fails.append(f"z_carry_dropout {max(cdv)} on limb {limb}, which never drops the carry")
 rr, ws = vals("v2_replace_rate"), vals("warm_share")
 ab, xf, xr = vals("z_carry_age_buckets"), vals("z_carry_xbatch_frac"), vals("z_carry_xbatch_rows")
-if limb == "babi_age":
+# FROM_FB step 5: novelty keep (E leaves the slot classes) and ages from its record
+keep_k, age_on, kn = int(sys.argv[17]), sys.argv[18] == "1", [v for v in vals("v2_keep_novel") if v]
+if keep_k:
+    if set(kn) != {keep_k}:
+        fails.append(f"v2_keep_novel {sorted(set(kn)) or None}, expected {{{keep_k}}}: "
+                     "the flag never reached the buffer")
+    else:
+        notes.append(f"v2_keep_novel {keep_k}: E keeps by novelty, so v2_replace_rate is Z's alone")
+elif kn:
+    fails.append(f"v2_keep_novel {max(kn)} on a limb without KEEP_NOVEL")
+if limb == "babi_age" or age_on:
+    # novelty buffer: newest chunk + k rows of each older one -> 1 + ceil((64 - W) / k) ages
+    want_ab = 1 + -(-(64 - int(sys.argv[16])) // keep_k) if keep_k else None
     if not ab or min(ab) <= 0:
         fails.append(f"z_carry_age_buckets {sorted(set(ab)) or None}: carry_age_pos never reached the graft")
+    elif want_ab and set(ab) != {want_ab}:
+        fails.append(f"z_carry_age_buckets {sorted(set(ab))}, expected {{{want_ab}}}: the ages are "
+                     "not the novelty buffer's record")
     else:
         notes.append(f"carry_age_pos on: {sorted(set(ab))} age buckets")
 elif ab and max(ab) != 0:

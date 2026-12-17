@@ -202,6 +202,16 @@ if w and w != {16}:
     out.append(f"--set accum_vecs={w.pop()}")
 if s and s != {0}:
     out.append(f"--set write_segments={s.pop()} --set write_global=4 --set write_margin=16")
+# step 5 (2026-12-17): novelty keep and its ages persist HARD (evicting by slot
+# class, or reading every row at position 0, is not the model that trained)
+k = {int(r["v2_keep_novel"]) for r in rows if r.get("v2_keep_novel")}
+a = {int(r["z_carry_age_buckets"]) for r in rows if r.get("z_carry_age_buckets") is not None}
+if len(k) > 1 or len(a) > 1:
+    sys.exit(f"ERROR: the limb buffer changed mid-run: keep_novel {sorted(k)}, age buckets {sorted(a)}")
+if k:
+    out.append(f"--set v2_keep_novel={k.pop()}")
+if a and a != {0}:
+    out.append("--set carry_age_pos=true")
 print(" ".join(out))
 CHECK
 ) || exit 1
@@ -491,20 +501,32 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     #   sbatch --array=11 -t 6:00:00 --export=ALL,NOVEL=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     #   sbatch --array=11 -t 6:00:00 --export=ALL,NOVEL=1,NOVEL_AGE=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     # -> $RES/novel, $RES/novel_age.  ~2-3 h each: the fact probe + fiw + one restore.
-    if [ "${NOVEL:-}" = "1" ]; then
-        [ -n "$IS_BABI" ] || { echo "NOVEL=1 is for the memory limbs (--array=11,13-16)"; exit 1; }
-        NSETS="--set v2_keep_novel=${NOVEL_K:-3}"
-        NOUT="$RES/novel"
-        if [ "${NOVEL_AGE:-}" = "1" ]; then
-            NSETS="$NSETS --set carry_age_pos=true"
-            NOUT="$RES/novel_age"
+    # FAR=1 (2026-12-17, step 5): the same probe on a TRAINED step-5 limb
+    # (pm_limbs FROM_FB=1: -far twin, -farnovel, -farage) in its own buffer,
+    # rebuilt from its diag (WSETS above), no extra --set -> $RES/far.  Items
+    # pair by id with keeprules/ and novel/.  Reading PRE-REGISTERED in
+    # tools/stage1_reading.py Q11.
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,FAR=1,RUN_SUFFIX=-far,STOP_BABI=50558 pace/pm_limb_readout.sbatch
+    #   (and RUN_SUFFIX=-farnovel, -farage)
+    if [ "${NOVEL:-}" = "1" ] || [ "${FAR:-}" = "1" ]; then
+        [ -n "$IS_BABI" ] || { echo "NOVEL=1 / FAR=1 are for the memory limbs (--array=11,13-16)"; exit 1; }
+        [ "${NOVEL:-}" = "1" ] && [ "${FAR:-}" = "1" ] && { echo "NOVEL=1 and FAR=1: one read-out per job"; exit 1; }
+        NSETS=""
+        NOUT="$RES/far"
+        if [ "${NOVEL:-}" = "1" ]; then
+            NSETS="--set v2_keep_novel=${NOVEL_K:-3}"
+            NOUT="$RES/novel"
+            if [ "${NOVEL_AGE:-}" = "1" ]; then
+                NSETS="$NSETS --set carry_age_pos=true"
+                NOUT="$RES/novel_age"
+            fi
         fi
-        step "novelty keep in the buffer ($NSETS), qa1 2k-16k (8 x 512, T $T)"
+        step "fact probe in the buffer (${NSETS:-as the limb trained}), qa1 2k-16k (8 x 512, T $T)"
         python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS $NSETS \
             --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
             --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
             --T "$T" --restore 16 --out_dir "$NOUT" || RC_ALL=$?
-        echo "=== pm_read $LIMB (NOVEL) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $NOUT ==="
+        echo "=== pm_read $LIMB (${NOUT##*/}) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $NOUT ==="
         exit $RC_ALL
     fi
     # HORIZON=1 (2026-12-09, long-term plan stage 1, problem 5): how far back
