@@ -1,0 +1,114 @@
+{
+  "cortex-pm": {
+    "qa1": {
+      "1k": {
+        "correct": 49,
+        "total": 250,
+        "accuracy": 0.196
+      },
+      "2k": {
+        "correct": 51,
+        "total": 250,
+        "accuracy": 0.204
+      },
+      "4k": {
+        "correct": 50,
+        "total": 250,
+        "accuracy": 0.2
+      },
+      "8k": {
+        "correct": 48,
+        "total": 250,
+        "accuracy": 0.192
+      }
+    },
+    "qa2": {
+      "1k": {
+        "correct": 50,
+        "total": 250,
+        "accuracy": 0.2
+      },
+      "2k": {
+        "correct": 42,
+        "total": 250,
+        "accuracy": 0.168
+      },
+      "4k": {
+        "correct": 48,
+        "total": 250,
+        "accuracy": 0.192
+      },
+      "8k": {
+        "correct": 40,
+        "total": 250,
+        "accuracy": 0.16
+      }
+    },
+    "qa3": {
+      "1k": {
+        "correct": 28,
+        "total": 250,
+        "accuracy": 0.112
+      },
+      "2k": {
+        "correct": 32,
+        "total": 250,
+        "accuracy": 0.128
+      },
+      "4k": {
+        "correct": 27,
+        "total": 250,
+        "accuracy": 0.108
+      },
+      "8k": {
+        "correct": 26,
+        "total": 250,
+        "accuracy": 0.104
+      }
+    },
+    "qa4": {
+      "1k": {
+        "correct": 52,
+        "total": 250,
+        "accuracy": 0.208
+      },
+      "2k": {
+        "correct": 48,
+        "total": 250,
+        "accuracy": 0.192
+      },
+      "4k": {
+        "correct": 52,
+        "total": 250,
+        "accuracy": 0.208
+      },
+      "8k": {
+        "correct": 44,
+        "total": 250,
+        "accuracy": 0.176
+      }
+    },
+    "qa5": {
+      "1k": {
+        "correct": 76,
+        "total": 250,
+        "accuracy": 0.304
+      },
+      "2k": {
+        "correct": 76,
+        "total": 250,
+        "accuracy": 0.304
+      },
+      "4k": {
+        "correct": 66,
+        "total": 250,
+        "accuracy": 0.264
+      },
+      "8k": {
+        "correct": 74,
+        "total": 250,
+        "accuracy": 0.296
+      }
+    }
+  }
+}

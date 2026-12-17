@@ -1,0 +1,712 @@
+{
+  "qa6": [
+    {
+      "bucket": "1k",
+      "question": "Is John in the hallway? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "Is John in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Daniel in the office? ",
+      "gold": "yes",
+      "pred": " no\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Daniel in the hallway? ",
+      "gold": "yes",
+      "pred": " no\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Sandra in the office? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Is John in the hallway? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Is John in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Daniel in the office? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Daniel in the hallway? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Sandra in the office? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Is John in the hallway? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Is John in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Daniel in the office? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Daniel in the hallway? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Sandra in the office? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Is John in the hallway? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Is John in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Daniel in the office? ",
+      "gold": "yes",
+      "pred": " no\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Daniel in the hallway? ",
+      "gold": "yes",
+      "pred": " no\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Sandra in the office? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    }
+  ],
+  "qa7": [
+    {
+      "bucket": "1k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "How many objects is Sandra carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "How many objects is Sandra carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "How many objects is Sandra carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "How many objects is Sandra carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n\n",
+      "correct": true
+    }
+  ],
+  "qa8": [
+    {
+      "bucket": "1k",
+      "question": "What is Daniel carrying? ",
+      "gold": "nothing",
+      "pred": " nothing\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "What is John carrying? ",
+      "gold": "milk",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "What is Daniel carrying? ",
+      "gold": "football",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "What is Sandra carrying? ",
+      "gold": "nothing",
+      "pred": " nothing\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "What is Sandra carrying? ",
+      "gold": "apple",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "What is Daniel carrying? ",
+      "gold": "nothing",
+      "pred": " nothing\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "What is John carrying? ",
+      "gold": "milk",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "What is Daniel carrying? ",
+      "gold": "football",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "What is Sandra carrying? ",
+      "gold": "nothing",
+      "pred": " nothing\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "What is Sandra carrying? ",
+      "gold": "apple",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "What is Daniel carrying? ",
+      "gold": "nothing",
+      "pred": " nothing\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "What is John carrying? ",
+      "gold": "milk",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "What is Daniel carrying? ",
+      "gold": "football",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "What is Sandra carrying? ",
+      "gold": "nothing",
+      "pred": " nothing\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "What is Sandra carrying? ",
+      "gold": "apple",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "What is Daniel carrying? ",
+      "gold": "nothing",
+      "pred": " nothing\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "What is John carrying? ",
+      "gold": "milk",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "What is Daniel carrying? ",
+      "gold": "football",
+      "pred": " nothing\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "What is Sandra carrying? ",
+      "gold": "nothing",
+      "pred": " nothing\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "What is Sandra carrying? ",
+      "gold": "apple",
+      "pred": " nothing\n\n",
+      "correct": false
+    }
+  ],
+  "qa9": [
+    {
+      "bucket": "1k",
+      "question": "Is Sandra in the bedroom? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Mary in the bathroom? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Mary in the kitchen? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Sandra in the bedroom? ",
+      "gold": "no",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Mary in the bathroom? ",
+      "gold": "no",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Mary in the kitchen? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Sandra in the bedroom? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Mary in the bathroom? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Mary in the kitchen? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Sandra in the bedroom? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Mary in the bathroom? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Mary in the kitchen? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n",
+      "correct": false
+    }
+  ],
+  "qa10": [
+    {
+      "bucket": "1k",
+      "question": "Is Julie in the cinema? ",
+      "gold": "yes",
+      "pred": " no\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Fred in the cinema? ",
+      "gold": "no",
+      "pred": " no\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Mary in the school? ",
+      "gold": "no",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Bill in the school? ",
+      "gold": "maybe",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Is Bill in the office? ",
+      "gold": "yes",
+      "pred": " no\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Julie in the cinema? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Fred in the cinema? ",
+      "gold": "no",
+      "pred": " no\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Mary in the school? ",
+      "gold": "no",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Bill in the school? ",
+      "gold": "maybe",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Is Bill in the office? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Julie in the cinema? ",
+      "gold": "yes",
+      "pred": " no\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Fred in the cinema? ",
+      "gold": "no",
+      "pred": " no\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Mary in the school? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Bill in the school? ",
+      "gold": "maybe",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Is Bill in the office? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Julie in the cinema? ",
+      "gold": "yes",
+      "pred": " no\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Fred in the cinema? ",
+      "gold": "no",
+      "pred": " no\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Mary in the school? ",
+      "gold": "no",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Bill in the school? ",
+      "gold": "maybe",
+      "pred": " yes\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Is Bill in the office? ",
+      "gold": "yes",
+      "pred": " yes\n",
+      "correct": true
+    }
+  ]
+}
