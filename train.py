@@ -477,11 +477,12 @@ class CLISettings:
             v2_pairing="paired", v2_age_prior=1.0, z_store_norm_target=0.0,
             #   v2_keep_policy       gated_v2 only (2026-12-19): E keeps its 64
             #                        rows by one learned score over stored + new
-            #                        (cortex_memory/keep_policy.py); no age
-            #                        penalty, no slot classes; needs
-            #                        v2_pairing independent
+            #                        (cortex_memory/keep_policy.py) that
+            #                        starts from row novelty; no age penalty,
+            #                        no slot classes; needs v2_pairing
+            #                        independent
             #   v2_keep_lr           the keep net's own LR (0 = memory_lr).  It
-            #                        starts untrained, so the x0.1 a limb gives
+            #                        is new, so the x0.1 a limb gives
             #                        pretrained weights would leave it at init
             v2_keep_novel=0, v2_keep_policy=False, v2_keep_lr=0.0,
             #   warm_story_rows      pack rows per story (prepare_recall_mix
@@ -2808,6 +2809,12 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                                 cortex_diag_row["e_age_mean"] = float(_age.mean())
                                 cortex_diag_row["e_age_max"] = float(_age.max())
                                 cortex_diag_row["e_share_older_8"] = float((_age > 8).float().mean())
+                            # does it still keep what is unique, and is that being trained?
+                            cortex_diag_row["keep_w_novel"], cortex_diag_row["keep_w_new"] = (
+                                _pre.keep_net.start.detach().float().tolist())
+                            if getattr(_pre, "last_novelty", None):
+                                cortex_diag_row["e_nov_held"], cortex_diag_row["e_nov_dropped"] = (
+                                    float(v) for v in _pre.last_novelty)
                         if hasattr(_pre, "age_prior"):
                             cortex_diag_row["v2_age_prior"] = float(_pre.age_prior.detach().float().mean())
                         cortex_diag_row["step"] = optimizer_step

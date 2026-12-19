@@ -37,7 +37,7 @@ import torch.nn.functional as F
 # Legacy buffers, quarantined to legacy.py on 2026-09-14.  Re-exported so that
 # every existing `from cortex_memory.buffers import ...` keeps working -- the
 # graft's load path for Track-A / B1 checkpoints depends on these names.
-from .keep_policy import KeepNet, contested
+from .keep_policy import KeepNet, contested, novelty
 from .legacy import (  # noqa: F401
     LSTMBuffer,
     DirectCCoT,
@@ -892,11 +892,13 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
     record is per SEQUENCE (`_e_blocks`, `_e_keep`, reset by `state is None`)
     and travels with a warm carry (recipe_utils.RING_POINTER_ATTRS).
 
-    KEEP_POLICY (2026-12-19, keep_policy.py): no rules.  E's K + W rows compete
-    for all K seats on one learned score, the trained E head plus a net that
-    compares the rows; no age penalty on either channel, no slot classes for E.
-    Z keeps its classes (its depth map needs them).  `_e_age` (chunks since each
-    E row was written) is a diagnostic the policy never sees.
+    KEEP_POLICY (2026-12-19, keep_policy.py): no fixed rule.  E's K + W rows
+    compete for all K seats on one trained score that starts from each row's
+    novelty plus a net that compares the rows; no age penalty on either channel,
+    no slot classes for E.  Z keeps its classes (its depth map needs them).
+    Side state, per lane: `_e_nov` (each E row's novelty, fixed when written) and
+    `_e_prev` (the last write, what the next one is compared with); `_e_age`
+    (chunks since written) is a diagnostic the policy never sees.
     """
 
     PAIRINGS = ("paired", "independent")
@@ -921,7 +923,11 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
         if self.keep_policy and self.carries_latent and pairing != "independent":
             raise ValueError("v2_keep_policy ranks E's rows only, so E and Z must "
                              "choose apart: v2_pairing=independent")
+        if self.keep_policy and self.n_slots <= n_vec:
+            raise ValueError("v2_keep_policy needs room for more than one write")
         self._e_age: Optional[torch.Tensor] = None      # [B, rows], 1 = the newest write
+        self._e_nov: Optional[torch.Tensor] = None      # [B, rows]
+        self._e_prev: Optional[torch.Tensor] = None     # [B, W, D]
         # (chunk, rows held) per E block, oldest first; the newest block's kept slots [B, k]
         self._e_blocks: tuple = ()
         self._e_keep: Optional[torch.Tensor] = None
@@ -964,7 +970,7 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
         with torch.no_grad():
             self.age_prior.fill_(self.age_prior_init)
         if hasattr(self, "keep_net"):
-            self.keep_net.zero_head()
+            self.keep_net.reset_start()
 
     def _rms_halves(self, x: torch.Tensor) -> torch.Tensor:
         """rms-normalise each D-wide channel of a pairing unit separately, so
@@ -1018,33 +1024,42 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
 
     # ---- keep_policy (class docstring) ------------------------------------
 
-    def e_scores(self, stored: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
+    def e_scores(self, stored: torch.Tensor, new: torch.Tensor,
+                 nov: torch.Tensor) -> torch.Tensor:
         """keep_policy: one fp32 score per candidate E row, [B, stored + new]."""
         with torch.autocast(device_type=new.device.type, enabled=False):
             feat = self._rms(torch.cat([stored, new], dim=1))
-            ctx = self._rms(self._rms(new).mean(1, keepdim=True))
-            head = self.score_heads[0]
-            base = head(torch.cat([feat, feat * ctx], -1).to(head.weight.dtype))
-            return base.squeeze(-1).float() + self.keep_net(feat, new.shape[1]).float()
+            return self.keep_net(feat, new.shape[1], nov).float()
 
     def _keep_e(self, stored: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
         W = self.n_vec
+        self._record_e(self.n_slots, new)
         out, keep, drop = contested(torch.cat([stored, new], dim=1),
-                                    self.e_scores(stored, new), self.n_slots)
+                                    self.e_scores(stored, new, self._e_nov), self.n_slots)
         self.last_replace_rate.append((keep >= self.n_slots).float().sum(1).mean() / W)
         self.last_evict_oldest_rate.append((drop < W).float().mean())     # 1.0 = FIFO
-        self._track_age(self.n_slots, new, keep)
+        # is it still keeping what is unique?  (held, dropped)
+        self.last_novelty = (self._e_nov.gather(1, keep).mean(), self._e_nov.gather(1, drop).mean())
+        self._e_nov, self._e_age = self._e_nov.gather(1, keep), self._e_age.gather(1, keep)
         return out
 
-    def _track_age(self, n_stored: int, new: torch.Tensor,
-                   keep: Optional[torch.Tensor] = None) -> None:
-        age = torch.ones(new.shape[:2], dtype=torch.long, device=new.device)
+    @torch.no_grad()
+    def _record_e(self, n_stored: int, new: torch.Tensor) -> None:
+        """Append the new write's novelty and age to the stored rows' record."""
+        B, W = new.shape[:2]
+        nov = torch.zeros(B, W, device=new.device)
+        age = torch.ones(B, W, dtype=torch.long, device=new.device)
         if n_stored:
-            if self._e_age is None or self._e_age.shape != (new.shape[0], n_stored):
-                self._e_age = None          # a carry that came without its record
-                return
+            if self._e_nov is None or self._e_nov.shape != (B, n_stored):
+                raise RuntimeError(
+                    f"v2_keep_policy: the carry has {n_stored} E rows but this chain's record is "
+                    f"{None if self._e_nov is None else tuple(self._e_nov.shape)}: a carry from "
+                    "another chain reached a merge (restore the buffer's RING_POINTER_ATTRS with it)")
+            nov = novelty(new, self._e_prev)
+            # chunk 0 had no past: it takes chunk 1's, as the rule does
+            nov = torch.cat([nov if n_stored == W else self._e_nov, nov], dim=1)
             age = torch.cat([self._e_age + 1, age], dim=1)
-        self._e_age = age if keep is None else age.gather(1, keep)
+        self._e_nov, self._e_age, self._e_prev = nov, age, new.detach()
 
     def merge(self, state: Optional[torch.Tensor],
               new_vecs: torch.Tensor,
@@ -1060,7 +1075,7 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
                 return self._join_novel(state, new_vecs,
                                         out[..., D:] if self.carries_latent else None)
             if self.keep_policy:
-                self._track_age(0 if state is None else state.shape[1], new_vecs)
+                self._record_e(0 if state is None else state.shape[1], new_vecs)
             return out
         if new_vecs.shape[1] != self.n_vec:
             raise ValueError(f"merge got {new_vecs.shape[1]} new vectors, buffer "
@@ -1098,8 +1113,7 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
         # read_probe.novelty_scores: 1 - cos to the previous chunk's same slot.
         # prev is that write as STORED (E cap, bf16), so a near-tie (~1e-5) can
         # break the other way from the probe's raw-write rebuild
-        nov = 1.0 - (F.normalize(new.float(), dim=-1)
-                     * F.normalize(prev.float(), dim=-1)).sum(-1)          # [B, W]
+        nov = novelty(new, prev)                                           # [B, W]
         # read_probe.top_slots: ties to the lower slot, kept slots ascending
         keep_new = nov.sort(dim=1, descending=True, stable=True).indices[
             :, :self.keep_novel].sort(dim=1).values

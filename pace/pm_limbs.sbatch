@@ -121,6 +121,8 @@
 #     KEEP_POLICY=1 --cortex.v2_keep_policy true: E's 64 stored + 16 new rows
 #                   compete on one learned score (cortex_memory/keep_policy.py).
 #                   No age penalty (E or Z), no slot classes, no age input.
+#                   It starts from row novelty (what KEEP_NOVEL keeps by rule,
+#                   here a trained weight; diag keep_w_novel, e_nov_held/dropped).
 #                   Option 1: it trains by backprop through the contested swaps.
 #     SPAN=4        data/pg19fw50_babispan4_train_len4096: one story over 4 rows,
 #                   the memory warm inside it and empty at its start, micro-batch

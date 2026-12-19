@@ -9,8 +9,14 @@ So E's keep/evict choice is one learned ranking of all K stored + W new rows:
     needs to replace an outdated fact when its update arrives;
   * no slot-class quota: any row can keep any seat, so the few slots that hold
     facts are not capped at K/W chunks;
-  * rows are scored TOGETHER (attention over the candidate set), so "unique" or
-    "replaced by this new row" are things it can learn.
+  * it STARTS from what worked: a row's novelty, how far its slot moved from the
+    previous chunk's write (the v2_keep_novel rule: Q7, Q9).  Novelty is an input
+    recorded when the row is written, its weight is trained, and the net adds to
+    it, so training can sharpen, bend or drop it.  The old E score head is not
+    used: trained as a correction to age, alone it holds the two content slots at
+    chance (96 stories, fb@48558);
+  * rows are scored TOGETHER (attention over the candidate set), so "already in
+    memory" or "replaced by this new row" are things it can learn.
 
 Two ways to train the same policy:
   option 1  contested() below: backprop through the hard choice;
@@ -22,6 +28,21 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+
+SCALE = 10.0        # novelty's sd is ~0.1: puts the closest calls on the sigmoid's slope
+
+
+def novelty(new: torch.Tensor, prev: torch.Tensor) -> torch.Tensor:
+    """1 - cos to the previous chunk's same slot, [..., W] (read_probe.novelty_scores)."""
+    return 1.0 - (F.normalize(new.float(), dim=-1) * F.normalize(prev.float(), dim=-1)).sum(-1)
+
+
+def row_novelty(rows: torch.Tensor, W: int) -> torch.Tensor:
+    """Every recorded row's novelty, rows [B, chunks * W, D] -> [B, chunks * W].
+    Chunk 0 has no past and takes chunk 1's, as the rule does."""
+    later = novelty(rows[:, W:], rows[:, :-W])
+    return torch.cat([later[:, :W], later], dim=1)
 
 
 class _Block(nn.Module):
@@ -41,27 +62,33 @@ class _Block(nn.Module):
 
 
 class KeepNet(nn.Module):
-    """[B, N, D] unit-rms rows, the last `n_new` just written -> [B, N] scores.
-    The head starts at zero, so a fresh net adds nothing to the trained score."""
+    """[B, N, D] unit-rms rows, the last `n_new` just written, and their novelty
+    [B, N] -> [B, N] scores.  The head starts at zero, so a fresh net ranks by
+    SCALE * (start[0] * novelty + start[1] * just written).  At 0.2 about 87% of a
+    new chunk's rows get in and then have to hold their seat on novelty alone."""
 
     def __init__(self, hidden: int, dim: int = 256, heads: int = 4, layers: int = 2):
         super().__init__()
-        self.inp = nn.Linear(hidden + 1, dim)
+        self.start = nn.Parameter(torch.empty(2))
+        self.inp = nn.Linear(hidden + 2, dim)
         self.blocks = nn.ModuleList(_Block(dim, heads) for _ in range(layers))
         self.norm, self.head = nn.LayerNorm(dim), nn.Linear(dim, 1)
-        self.zero_head()
+        self.reset_start()
 
-    def zero_head(self) -> None:
+    def reset_start(self) -> None:
+        with torch.no_grad():
+            self.start.copy_(torch.tensor([1.0, 0.2]))
         nn.init.zeros_(self.head.weight)
         nn.init.zeros_(self.head.bias)
 
-    def forward(self, rows: torch.Tensor, n_new: int) -> torch.Tensor:
-        is_new = rows.new_zeros(*rows.shape[:2], 1)
+    def forward(self, rows: torch.Tensor, n_new: int, nov: torch.Tensor) -> torch.Tensor:
+        is_new = torch.zeros_like(nov)
         is_new[:, -n_new:] = 1.0
-        x = self.inp(torch.cat([rows, is_new], -1).to(self.inp.weight.dtype))
+        given = torch.stack([nov, is_new], -1).to(self.inp.weight.dtype)
+        x = self.inp(torch.cat([rows.to(given.dtype), given], -1))
         for b in self.blocks:
             x = b(x)
-        return self.head(self.norm(x)).squeeze(-1)
+        return SCALE * (given @ self.start) + self.head(self.norm(x)).squeeze(-1)
 
 
 def split_top(scores: torch.Tensor, K: int):

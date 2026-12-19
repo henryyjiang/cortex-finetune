@@ -328,7 +328,8 @@ def fwd(model, x, state, num_steps, device, seed=None):
     return logits, new
 
 
-RING_POINTER_ATTRS = ("_chunk", "_z_chunk", "_z_pending", "_e_blocks", "_e_keep", "_e_age")
+RING_POINTER_ATTRS = ("_chunk", "_z_chunk", "_z_pending", "_e_blocks", "_e_keep", "_e_age",
+                      "_e_nov", "_e_prev")
 
 
 class preserve_ring_pointer:

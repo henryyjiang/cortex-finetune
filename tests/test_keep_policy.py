@@ -19,7 +19,7 @@ import fit_keep_policy as fit  # noqa: E402
 import measure_row_value as mrv  # noqa: E402
 import prepare_recall_mix as M  # noqa: E402
 from cortex_memory.buffers import PrefixGatedBufferV2  # noqa: E402
-from cortex_memory.keep_policy import contested, retained_value_loss, split_top  # noqa: E402
+from cortex_memory.keep_policy import contested, retained_value_loss, row_novelty, split_top  # noqa: E402
 from recipe_utils import RING_POINTER_ATTRS, WarmCarry, answer_extra, story_order  # noqa: E402
 from test_babilong_dissect import FakeTok  # noqa: E402
 
@@ -39,7 +39,7 @@ def _write(g, b=2):
 def test_a_valued_old_row_outlives_any_number_of_chunks():
     buf, g = _buf(), torch.Generator().manual_seed(1)
     # the score reads one content feature, never age or slot: rows 1 of chunk 0 carry it
-    buf.e_scores = lambda s, n: torch.cat([s, n], 1)[..., 0]
+    buf.e_scores = lambda s, n, nov: torch.cat([s, n], 1)[..., 0]
     state, writes = None, []
     for c in range(40):
         e, z = _write(g)
@@ -98,7 +98,27 @@ def test_backprop_reaches_the_policy_through_a_carry():
         s = buf.merge(s, *_write(g))
     s[..., :D].pow(3).sum().backward()
     assert buf.keep_net.head.weight.grad.abs().sum() > 0
-    assert buf.score_heads[0].weight.grad.abs().sum() > 0
+    assert (buf.keep_net.start.grad != 0).all()                        # novelty's weight trains too
+
+
+def test_untrained_it_keeps_what_the_novelty_rule_found():
+    # 30 chunks whose slots barely move, except a few rows that do: all must outlive the rest
+    g = torch.Generator().manual_seed(6)
+    rows = (torch.randn(2, 1, W, D, generator=g) + 0.05 * torch.randn(2, 30, W, D, generator=g)).view(2, -1, D)
+    unique = [1, 2 * W + 3, 5 * W + 1, 12 * W, 25 * W + 2]              # one of them from chunk 0
+    rows[:, unique] = 3 * torch.randn(2, len(unique), D, generator=g)
+    buf, s = _buf(carries_latent=False), None
+    for c in range(30):
+        s = buf.merge(s, rows[:, c * W:(c + 1) * W])
+    ids = mrv.locate_rows(s, rows)
+    assert torch.equal(ids, fit.unroll(buf, rows)[0])                   # the offline fit sees the live buffer
+    assert torch.allclose(buf._e_nov, row_novelty(rows, W).gather(1, ids), atol=1e-5)
+    assert all(set(unique) <= set(i.tolist()) for i in ids)
+    assert buf.last_novelty[0] > buf.last_novelty[1]
+    assert {"_e_nov", "_e_prev"} <= set(RING_POINTER_ATTRS)
+    buf._e_nov = None
+    with pytest.raises(RuntimeError, match="another chain"):
+        buf.merge(s, rows[:, :W])
 
 
 @pytest.mark.parametrize("kw", [{"pairing": "paired"}, {"keep_novel": 2}])
@@ -140,9 +160,9 @@ def test_fitting_measured_value_teaches_the_policy_to_hold_old_useful_rows():
     value = useful.float() + 0.5 * torch.randn(n, chunks * W)          # noisier than one row's worth
     buf = _buf()
     start = useful.gather(1, fit.unroll(buf, rows)[0]).float().sum() / useful.sum()
-    learn = [p for k, p in buf.named_parameters() if k.startswith(("keep_net.", "score_heads.0."))]
+    learn = [p for k, p in buf.named_parameters() if k.startswith("keep_net.")]
     opt = torch.optim.AdamW(learn, lr=2e-3)
-    for _ in range(60):
+    for _ in range(120):                                               # novelty is noise here: unlearn it
         loss = fit.unroll(buf, rows, value)[1]
         opt.zero_grad()
         loss.backward()
@@ -151,6 +171,7 @@ def test_fitting_measured_value_teaches_the_policy_to_hold_old_useful_rows():
     held = useful.gather(1, ids).float().sum() / useful.sum()
     oldest = useful[:, :2 * W] & torch.zeros_like(useful).scatter(1, ids, True)[:, :2 * W]
     assert float(held) > 0.9 > float(start)
+    assert float(buf.keep_net.start[0]) < 1.0
     assert int(oldest.sum()) > 0.8 * int(useful[:, :2 * W].sum())      # not a recent summary
 
 

@@ -234,7 +234,8 @@ def control_has_memory(use_memory: bool, has_cortex: bool) -> bool:
 
 
 #: Buffer attributes that hold the ring's write pointer (buffers.py merge).
-RING_POINTER_ATTRS = ("_chunk", "_z_chunk", "_z_pending", "_e_blocks", "_e_keep", "_e_age")
+RING_POINTER_ATTRS = ("_chunk", "_z_chunk", "_z_pending", "_e_blocks", "_e_keep", "_e_age",
+                      "_e_nov", "_e_prev")
 
 
 def story_order(n_rows: int, span: int, lanes: int, generator) -> list:

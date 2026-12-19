@@ -1,12 +1,13 @@
 """
 Option 2 of the learned eviction: fit the keep policy (cortex_memory/keep_policy.py)
 to the MEASURED row values of evals/measure_row_value.py.  The language model is
-not loaded and not changed: only the E score head and the keep net train.
+not loaded and not changed: only the keep net trains.
 
 Each story is replayed: the policy fills 64 seats, then at every later chunk
 chooses 64 of its 64 + 16 rows, from its OWN earlier choices, and is paid the
-measured later value of what it holds (keep_policy.retained_value_loss).  Nothing
-tells it a row's age, slot or novelty, or which rows hold a fact.
+measured later value of what it holds (keep_policy.retained_value_loss).  It
+starts from the rows' novelty; nothing tells it a row's age or slot, or which rows
+hold a fact.
 
 Held-out stories compare it with the checkpoint's own buffer, pure FIFO and the
 novelty rule, in measured nats better than 64 random rows (0 by design).
@@ -34,7 +35,7 @@ for _p in (ROOT, os.path.join(ROOT, "evals")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from cortex_memory.buffers import PrefixGatedBufferV2  # noqa: E402
-from cortex_memory.keep_policy import retained_value_loss, split_top  # noqa: E402
+from cortex_memory.keep_policy import retained_value_loss, row_novelty, split_top  # noqa: E402
 from measure_row_value import BINS, novel_rows  # noqa: E402
 
 PRE = "cortex.prefix."
@@ -45,12 +46,13 @@ def unroll(buf, rows: torch.Tensor, value=None):
     loss averaged over the evicting merges; None without `value`)."""
     W, K = buf.n_vec, buf.n_slots
     B, R, D = rows.shape
+    nov = row_novelty(rows, W)
     ids = torch.arange(K, device=rows.device).expand(B, K)
     loss, n = 0.0, 0
     for s in range(K, R, W):
         cand = torch.cat([ids, torch.arange(s, s + W, device=rows.device).expand(B, W)], 1)
         x = rows.gather(1, cand.unsqueeze(-1).expand(-1, -1, D)).float()
-        score = buf.e_scores(x[:, :K], x[:, K:])
+        score = buf.e_scores(x[:, :K], x[:, K:], nov.gather(1, cand))
         if value is not None:
             loss, n = loss + retained_value_loss(score, value.gather(1, cand), K), n + 1
         ids = cand.gather(1, split_top(score.detach(), K)[0])
@@ -123,7 +125,7 @@ def main(argv=None) -> int:
     if any(not k.startswith("keep_net.") for k in missing):
         raise SystemExit(f"{src} is not a gated_v2 independent checkpoint: missing {missing}")
     buf = buf.float().to(dev)
-    learn = {k: v for k, v in buf.named_parameters() if k.startswith(("keep_net.", "score_heads.0."))}
+    learn = {k: v for k, v in buf.named_parameters() if k.startswith("keep_net.")}
 
     n = len(d["rows"])
     perm = torch.randperm(n)
@@ -169,7 +171,7 @@ def main(argv=None) -> int:
     table("newest", torch.arange(R - g["K"], R).expand(cut, -1), held, rep)
     table("novel3", torch.cat([novel_rows(d["rows"][i].to(dev), g["W"], g["K"]).cpu()
                                for i in val.split(a.batch)]), held, rep)
-    table("untrained", start, held, rep)
+    table("start", start, held, rep)
     table("fitted", best_ids, held, rep)
     # each story's own best rows by half its rounds, scored on the other half.  Not a
     # ceiling: one story's values are very noisy, and a policy pools all stories
@@ -179,7 +181,7 @@ def main(argv=None) -> int:
     print(f"  per-story hindsight (chosen on half the rounds, scored on the other; noisy, not a "
           f"ceiling): {cross:+.3f} against fitted {best:+.3f} (epoch {best_ep})")
     if best_ep == 0:
-        raise SystemExit("no epoch beat the untrained policy on held-out stories: nothing written")
+        raise SystemExit("no epoch beat the starting policy on held-out stories: nothing written")
 
     ckpt.pop("optimizer", None)                                            # branch only, never resume
     ckpt["model"].update({PRE + k: v for k, v in best_state.items()})
