@@ -506,7 +506,11 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     # Q10 (age vs novel).
     #   sbatch --array=11 -t 6:00:00 --export=ALL,NOVEL=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     #   sbatch --array=11 -t 6:00:00 --export=ALL,NOVEL=1,NOVEL_AGE=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
-    # -> $RES/novel, $RES/novel_age.  ~2-3 h each: the fact probe + fiw + one restore.
+    # KEEP_START=1 (2026-12-19) swaps the rule for the learned eviction BEFORE any
+    # training (it starts from the same novelty): does it already read what the
+    # rule reads?  Compare keep_start with novel and keeprules, item by item.
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,NOVEL=1,KEEP_START=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    # -> $RES/novel, $RES/novel_age, $RES/keep_start.  ~2-3 h each: the fact probe + fiw + one restore.
     # FAR=1 (2026-12-17, step 5): the same probe on a TRAINED step-5 limb
     # (pm_limbs FROM_FB=1: -far twin, -farnovel, -farage) in its own buffer,
     # rebuilt from its diag (WSETS above), no extra --set -> $RES/far.  Items
@@ -525,6 +529,11 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
             if [ "${NOVEL_AGE:-}" = "1" ]; then
                 NSETS="$NSETS --set carry_age_pos=true"
                 NOUT="$RES/novel_age"
+            fi
+            if [ "${KEEP_START:-}" = "1" ]; then
+                # the checkpoint has no keep net yet: its 31 missing keys ARE the start
+                NSETS="--set v2_keep_policy=true --allow_key_mismatch"
+                NOUT="$RES/keep_start"
             fi
         fi
         step "fact probe in the buffer (${NSETS:-as the limb trained}), qa1 2k-16k (8 x 512, T $T)"

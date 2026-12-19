@@ -215,6 +215,9 @@ def test_the_readout_rebuilds_the_write_from_the_diag(tmp_path):
     i = r.index('if [ "${NOVEL:-}" = "1" ] || [ "${FAR:-}" = "1" ]; then')
     blk = r[i:r.index("exit $RC_ALL", i)]
     assert 'NOUT="$RES/far"' in blk and "one read-out per job" in blk
+    # the learned eviction before any training: the only read-out that may miss keys
+    assert 'NSETS="--set v2_keep_policy=true --allow_key_mismatch"' in blk
+    assert r.count("--allow_key_mismatch") == 1
     i = r.index('if [ "${ANATOMY:-}" = "1" ]')
     assert i < r.index('step "val NLL pg19"')
     blk = r[i:r.index("exit $RC_ALL", i)]
