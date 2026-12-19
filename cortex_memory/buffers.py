@@ -37,6 +37,7 @@ import torch.nn.functional as F
 # Legacy buffers, quarantined to legacy.py on 2026-09-14.  Re-exported so that
 # every existing `from cortex_memory.buffers import ...` keeps working -- the
 # graft's load path for Track-A / B1 checkpoints depends on these names.
+from .keep_policy import KeepNet, contested
 from .legacy import (  # noqa: F401
     LSTMBuffer,
     DirectCCoT,
@@ -890,13 +891,20 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
     Which rows a chunk holds depends only on how many chunks came, so the
     record is per SEQUENCE (`_e_blocks`, `_e_keep`, reset by `state is None`)
     and travels with a warm carry (recipe_utils.RING_POINTER_ATTRS).
+
+    KEEP_POLICY (2026-12-19, keep_policy.py): no rules.  E's K + W rows compete
+    for all K seats on one learned score, the trained E head plus a net that
+    compares the rows; no age penalty on either channel, no slot classes for E.
+    Z keeps its classes (its depth map needs them).  `_e_age` (chunks since each
+    E row was written) is a diagnostic the policy never sees.
     """
 
     PAIRINGS = ("paired", "independent")
 
     def __init__(self, hidden_size: int, n_vec: int = 32,
                  n_slots: Optional[int] = None, pairing: str = "paired",
-                 age_prior_init: float = 1.0, keep_novel: int = 0, **kw) -> None:
+                 age_prior_init: float = 1.0, keep_novel: int = 0,
+                 keep_policy: bool = False, **kw) -> None:
         # beta_0: any value > 0 gives FIFO at a zero head; it sets how large
         # the learned score must grow (~beta per chunk of age) to override age
         self.age_prior_init = float(age_prior_init)
@@ -907,6 +915,13 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
         if self.keep_novel and self.carries_latent and pairing != "independent":
             raise ValueError("v2_keep_novel changes E's rows only, so E and Z must "
                              "choose apart: v2_pairing=independent")
+        self.keep_policy = bool(keep_policy)
+        if self.keep_policy and self.keep_novel:
+            raise ValueError("v2_keep_policy learns what v2_keep_novel fixes by rule: pick one")
+        if self.keep_policy and self.carries_latent and pairing != "independent":
+            raise ValueError("v2_keep_policy ranks E's rows only, so E and Z must "
+                             "choose apart: v2_pairing=independent")
+        self._e_age: Optional[torch.Tensor] = None      # [B, rows], 1 = the newest write
         # (chunk, rows held) per E block, oldest first; the newest block's kept slots [B, k]
         self._e_blocks: tuple = ()
         self._e_keep: Optional[torch.Tensor] = None
@@ -932,6 +947,8 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
             nn.Linear(2 * (u.stop - u.start), 1) for u in self._units)
         self.age_prior = nn.Parameter(torch.full((len(self._units),),
                                                  self.age_prior_init))
+        if self.keep_policy:
+            self.keep_net = KeepNet(D)
         self.last_replace_rate: list = []
         self.last_evict_oldest_rate: list = []
         self.last_learned_over_age: list = []
@@ -946,6 +963,8 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
             nn.init.zeros_(h.bias)
         with torch.no_grad():
             self.age_prior.fill_(self.age_prior_init)
+        if hasattr(self, "keep_net"):
+            self.keep_net.zero_head()
 
     def _rms_halves(self, x: torch.Tensor) -> torch.Tensor:
         """rms-normalise each D-wide channel of a pairing unit separately, so
@@ -969,7 +988,9 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
         learned = head(torch.cat([feat, feat * ctx], dim=-1).to(head.weight.dtype))
         age = torch.cat([torch.arange(L, 0, -1, dtype=torch.float32),
                          torch.zeros(1)]).to(stored.device)
-        score = learned.squeeze(-1).float() - self.age_prior[h].float() * age[None, :, None]
+        score = learned.squeeze(-1).float()
+        if not self.keep_policy:
+            score = score - self.age_prior[h].float() * age[None, :, None]
         s_old = score[:, :L]                                       # [B, L, W]
         q = s_old.argmin(dim=1)                                    # [B, W]
         s_q = s_old.gather(1, q.unsqueeze(1)).squeeze(1)
@@ -989,10 +1010,41 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
         self.last_evict_oldest_rate.append((accept & (q == 0)).detach().float().mean())
         # > ~1: the learned score varies across a class by more than one
         # chunk's age penalty, i.e. it can override FIFO
-        self.last_learned_over_age.append(
-            learned.detach().float().squeeze(-1).std(dim=1).mean()
-            / self.age_prior.detach().float()[h].abs().clamp_min(1e-6))
+        if not self.keep_policy:
+            self.last_learned_over_age.append(
+                learned.detach().float().squeeze(-1).std(dim=1).mean()
+                / self.age_prior.detach().float()[h].abs().clamp_min(1e-6))
         return (hard + st * (replaced - kept)).reshape(B, K, C)
+
+    # ---- keep_policy (class docstring) ------------------------------------
+
+    def e_scores(self, stored: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
+        """keep_policy: one fp32 score per candidate E row, [B, stored + new]."""
+        with torch.autocast(device_type=new.device.type, enabled=False):
+            feat = self._rms(torch.cat([stored, new], dim=1))
+            ctx = self._rms(self._rms(new).mean(1, keepdim=True))
+            head = self.score_heads[0]
+            base = head(torch.cat([feat, feat * ctx], -1).to(head.weight.dtype))
+            return base.squeeze(-1).float() + self.keep_net(feat, new.shape[1]).float()
+
+    def _keep_e(self, stored: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
+        W = self.n_vec
+        out, keep, drop = contested(torch.cat([stored, new], dim=1),
+                                    self.e_scores(stored, new), self.n_slots)
+        self.last_replace_rate.append((keep >= self.n_slots).float().sum(1).mean() / W)
+        self.last_evict_oldest_rate.append((drop < W).float().mean())     # 1.0 = FIFO
+        self._track_age(self.n_slots, new, keep)
+        return out
+
+    def _track_age(self, n_stored: int, new: torch.Tensor,
+                   keep: Optional[torch.Tensor] = None) -> None:
+        age = torch.ones(new.shape[:2], dtype=torch.long, device=new.device)
+        if n_stored:
+            if self._e_age is None or self._e_age.shape != (new.shape[0], n_stored):
+                self._e_age = None          # a carry that came without its record
+                return
+            age = torch.cat([self._e_age + 1, age], dim=1)
+        self._e_age = age if keep is None else age.gather(1, keep)
 
     def merge(self, state: Optional[torch.Tensor],
               new_vecs: torch.Tensor,
@@ -1007,6 +1059,8 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
             if self.keep_novel:
                 return self._join_novel(state, new_vecs,
                                         out[..., D:] if self.carries_latent else None)
+            if self.keep_policy:
+                self._track_age(0 if state is None else state.shape[1], new_vecs)
             return out
         if new_vecs.shape[1] != self.n_vec:
             raise ValueError(f"merge got {new_vecs.shape[1]} new vectors, buffer "
@@ -1015,7 +1069,8 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
             raise ValueError(f"carried state has {state.shape[1]} rows, buffer "
                              f"holds {self.n_slots}")
         cand = self.join_channels(new_vecs, new_latent)
-        out = [self._select(state[..., u], cand[..., u], h)
+        out = [self._keep_e(state[..., u], cand[..., u]) if self.keep_policy and h == 0
+               else self._select(state[..., u], cand[..., u], h)
                for h, u in enumerate(self._units) if not (self.keep_novel and h == 0)]
         self._chunk += 1
         if self.keep_novel:

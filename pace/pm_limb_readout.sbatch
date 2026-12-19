@@ -210,6 +210,12 @@ if len(k) > 1 or len(a) > 1:
     sys.exit(f"ERROR: the limb buffer changed mid-run: keep_novel {sorted(k)}, age buckets {sorted(a)}")
 if k:
     out.append(f"--set v2_keep_novel={k.pop()}")
+# 2026-12-19: the learned eviction builds its own net, so it persists HARD too
+p = {bool(r.get("v2_keep_policy")) for r in rows}
+if len(p) > 1:
+    sys.exit("ERROR: the limb's eviction changed mid-run: v2_keep_policy is on some records only")
+if p == {True}:
+    out.append("--set v2_keep_policy=true")
 if a and a != {0}:
     out.append("--set carry_age_pos=true")
 print(" ".join(out))
@@ -528,6 +534,34 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
             --T "$T" --restore 16 --out_dir "$NOUT" || RC_ALL=$?
         echo "=== pm_read $LIMB (${NOUT##*/}) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $NOUT ==="
         exit $RC_ALL
+    fi
+    # ROWVALUE=1 (2026-12-19, the learned eviction, option 2): the model stays
+    # frozen.  evals/measure_row_value.py scores each story's question under many
+    # random 64-row memories, which gives every row ever written a measured value;
+    # tools/fit_keep_policy.py then fits the keep policy to those values and
+    # writes pm-babi-fit/checkpoint_$STOP.  READ FIRST row_value_ceiling.json:
+    # `fact` (the needed chunk whole + the newest rows) against `own` at 5+ chunks
+    # back is all that better eviction can win on this model.  Book text: mix
+    # rows 48,000 on, which no pack used.  Shards resume: if it hits the
+    # wall, submit the same line again.
+    #   sbatch --array=11 -t 10:00:00 --export=ALL,ROWVALUE=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   then read the fitted policy in the model, against keeprules/ and novel/:
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,FAR=1,RUN_SUFFIX=-fit,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    if [ "${ROWVALUE:-}" = "1" ]; then
+        { [ "$LIMB" = "babi" ] && [ "${RUN_SUFFIX:-}" = "-fb" ]; } || {
+            echo "ROWVALUE=1 measures pm-babi-fb (--array=11, RUN_SUFFIX=-fb)"; exit 1; }
+        RV="cortex-pm/$LIMB_RUN/row_value"
+        step "measured row value (${STORIES:-2400} stories of 24 chunks, T $T)"
+        python evals/measure_row_value.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --data data/pg19_fw50_olmo_len4096 --start_row 48000 --stories "${STORIES:-2400}" \
+            --T "$T" --out_dir "$RV" || exit 1
+        cp "$RV/ceiling.json" "$RES/row_value_ceiling.json"
+        step "fit the keep policy"
+        python tools/fit_keep_policy.py --values "$RV" --run "cortex-pm/$LIMB_RUN" --step "$STOP" \
+            --out_run cortex-pm/pm-babi-fit --text_weight "${TEXT_WEIGHT:-0.03}" || exit 1
+        cp cortex-pm/pm-babi-fit/keep_fit.json "$RES/keep_fit.json"
+        echo "=== pm_read $LIMB (ROWVALUE) finished ($(date +%H:%M:%S)) -> $RES ==="
+        exit 0
     fi
     # HORIZON=1 (2026-12-09, long-term plan stage 1, problem 5): how far back
     # E and Z each still matter, never measured on v2 (the Oct v1 battery: Z

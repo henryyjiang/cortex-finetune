@@ -234,7 +234,19 @@ def control_has_memory(use_memory: bool, has_cortex: bool) -> bool:
 
 
 #: Buffer attributes that hold the ring's write pointer (buffers.py merge).
-RING_POINTER_ATTRS = ("_chunk", "_z_chunk", "_z_pending", "_e_blocks", "_e_keep")
+RING_POINTER_ATTRS = ("_chunk", "_z_chunk", "_z_pending", "_e_blocks", "_e_keep", "_e_age")
+
+
+def story_order(n_rows: int, span: int, lanes: int, generator) -> list:
+    """Row order for a pack whose stories run over `span` consecutive rows
+    (prepare_recall_mix --babi_span): whole stories are shuffled, and each of the
+    `lanes` rows of a micro-batch walks ONE story top to bottom, so the memory
+    WarmCarry hands on is that story's own past.  span 1 = the plain permutation."""
+    blocks = torch.randperm(n_rows // span, generator=generator)
+    if span == 1:
+        return blocks.tolist()
+    blocks = blocks[:len(blocks) // lanes * lanes].view(-1, 1, lanes)
+    return (blocks * span + torch.arange(span).view(1, span, 1)).reshape(-1).tolist()
 
 
 class WarmCarry:
@@ -249,22 +261,31 @@ class WarmCarry:
     eval hook) resets it, so `start` restores the snapshot `end` took.  The
     draw uses its own RNG so the run's global RNG stream -- and with it the
     per-update pairing against `pm-both` -- is unchanged.
+
+    `span` > 1 (2026-12-19, with story_order): no draw.  Micro-batch `pos` starts
+    empty when it opens a story (pos % span == 0) and warm inside one.  Drawn
+    warm starts hand a row ANOTHER story's memory, which teaches a learned
+    eviction that old rows are worthless.
     """
 
-    def __init__(self, p: float, max_chunks: int, n_chunks: int, seed: int = 0):
+    def __init__(self, p: float, max_chunks: int, n_chunks: int, seed: int = 0,
+                 span: int = 1):
         import random
         if not 0.0 <= p < 1.0:
             raise ValueError(f"warm_p must be in [0, 1); got {p}")
         self.p, self.max_chunks, self.n_chunks = float(p), int(max_chunks), int(n_chunks)
+        self.span = int(span)
         self.rng = random.Random(seed)
         self.mem = self.ptr = None
         self.depth = 0
         self.n_rows = self.n_warm = self.depth_sum = 0
 
-    def start(self, buf, batch_size: int) -> Optional[torch.Tensor]:
-        can = (self.mem is not None and self.mem.shape[0] == batch_size
-               and self.depth <= self.max_chunks)
-        warm = can and self.rng.random() < self.p
+    def start(self, buf, batch_size: int, pos: int = 0) -> Optional[torch.Tensor]:
+        can = self.mem is not None and self.mem.shape[0] == batch_size
+        if self.span > 1:
+            warm = can and pos % self.span != 0
+        else:
+            warm = can and self.depth <= self.max_chunks and self.rng.random() < self.p
         if warm:
             for k, v in self.ptr.items():
                 setattr(buf, k, list(v) if isinstance(v, list) else v)
@@ -347,6 +368,17 @@ def distill_prev_slice(x_prev: torch.Tensor, k: int) -> torch.Tensor:
     """The teacher's verbatim text: the LAST k tokens of chunk g-1 (k >= its
     length = all of it; k = 0 = none, where x[:, -0:] would be all of it)."""
     return x_prev[:, max(x_prev.shape[1] - int(k), 0):]
+
+
+def answer_extra(logits: torch.Tensor, labels: torch.Tensor, answer_len: list,
+                 weight: float) -> torch.Tensor:
+    """What to add to a chunk's token-mean CE so that each answer token (a lane's
+    last answer_len labels) counts as `weight` ordinary tokens.  One answer sits
+    among 16,384 tokens of a 4-row story, so at weight 1 the learned eviction is
+    trained by book text alone, which only wants recent rows."""
+    nll = sum(torch.nn.functional.cross_entropy(logits[b, -n:].float(), labels[b, -n:], reduction="sum")
+              for b, n in enumerate(answer_len) if n)
+    return (weight - 1.0) * nll / (labels != -100).sum().clamp_min(1)
 
 
 def distill_kl(student_logits: torch.Tensor, teacher_logp: torch.Tensor,

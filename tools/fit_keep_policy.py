@@ -1,0 +1,199 @@
+"""
+Option 2 of the learned eviction: fit the keep policy (cortex_memory/keep_policy.py)
+to the MEASURED row values of evals/measure_row_value.py.  The language model is
+not loaded and not changed: only the E score head and the keep net train.
+
+Each story is replayed: the policy fills 64 seats, then at every later chunk
+chooses 64 of its 64 + 16 rows, from its OWN earlier choices, and is paid the
+measured later value of what it holds (keep_policy.retained_value_loss).  Nothing
+tells it a row's age, slot or novelty, or which rows hold a fact.
+
+Held-out stories compare it with the checkpoint's own buffer, pure FIFO and the
+novelty rule, in measured nats better than 64 random rows (0 by design).
+
+Output: --out_run/checkpoint_<step>/chkpt.pt (the input checkpoint without its
+optimizer, plus the fitted policy) and --out_run/cortex_diag.jsonl (the parent's,
+marked v2_keep_policy so the read-outs rebuild the right buffer).  It can be read
+out or branched from (--branch_path), not resumed.
+
+  python tools/fit_keep_policy.py --values cortex-pm/pm-babi-fb/row_value \\
+      --run cortex-pm/pm-babi-fb --step 48558 --out_run cortex-pm/pm-babi-fit
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+import torch
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in (ROOT, os.path.join(ROOT, "evals")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+from cortex_memory.buffers import PrefixGatedBufferV2  # noqa: E402
+from cortex_memory.keep_policy import retained_value_loss, split_top  # noqa: E402
+from measure_row_value import BINS, novel_rows  # noqa: E402
+
+PRE = "cortex.prefix."
+
+
+def unroll(buf, rows: torch.Tensor, value=None):
+    """Replay the policy over recorded rows [B, R, D] -> (final row ids [B, K],
+    loss averaged over the evicting merges; None without `value`)."""
+    W, K = buf.n_vec, buf.n_slots
+    B, R, D = rows.shape
+    ids = torch.arange(K, device=rows.device).expand(B, K)
+    loss, n = 0.0, 0
+    for s in range(K, R, W):
+        cand = torch.cat([ids, torch.arange(s, s + W, device=rows.device).expand(B, W)], 1)
+        x = rows.gather(1, cand.unsqueeze(-1).expand(-1, -1, D)).float()
+        score = buf.e_scores(x[:, :K], x[:, K:])
+        if value is not None:
+            loss, n = loss + retained_value_loss(score, value.gather(1, cand), K), n + 1
+        ids = cand.gather(1, split_top(score.detach(), K)[0])
+    return ids, (loss / n if n else None)
+
+
+def load(values: Path) -> dict:
+    blobs = [torch.load(p, weights_only=False) for p in sorted(values.glob("shard_*.pt"))]
+    if not blobs:
+        raise SystemExit(f"no shard_*.pt in {values}: run evals/measure_row_value.py first")
+    ck = {b["checkpoint"] for b in blobs}
+    if len(ck) != 1:
+        raise SystemExit(f"shards measured on different checkpoints: {sorted(ck)}")
+    out = {k: torch.cat([b[k] for b in blobs]) for k in ("rows", "ans", "text", "own", "dist")}
+    out["geometry"], out["checkpoint"] = blobs[0]["geometry"], ck.pop()
+    return out
+
+
+def table(name: str, ids: torch.Tensor, d: dict, rep: dict) -> None:
+    """Held-out nats of measured value each memory holds, and how many rows of
+    the needed fact's chunk (reporting only; the fit never sees either split)."""
+    W, N = d["geometry"]["W"], d["geometry"]["chunks"]
+    ans, text = d["ans"].mean(1).gather(1, ids).sum(1), d["text"].mean(1).gather(1, ids).sum(1)
+    fact = (ids // W == (N - d["dist"]).view(-1, 1)).sum(1).float()     # chunk of the needed fact
+    r = {"text": float(text.mean())}
+    line = f"  {name:<10}{r['text']:>7.2f}  "
+    for lo, hi in BINS:
+        m = (d["dist"] >= lo) & (d["dist"] <= hi)
+        if bool(m.any()):
+            key = f"{lo}-{hi if hi < 10 ** 6 else ''}"
+            r[key] = {"n": int(m.sum()), "ans": float(ans[m].mean()), "fact_rows": float(fact[m].mean())}
+            line += f"{r[key]['ans']:>9.3f} ({r[key]['fact_rows']:>4.1f})"
+    rep[name] = r
+    print(line)
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--values", type=Path, required=True)
+    p.add_argument("--run", type=Path, required=True, help="the run the values were measured on")
+    p.add_argument("--step", type=int, required=True)
+    p.add_argument("--out_run", type=Path, required=True)
+    p.add_argument("--text_weight", type=float, default=0.03,
+                   help="what one nat of book text counts against one nat of answer.  1 = the "
+                        "model's own loss, where the few recent chunks' text outweighs every "
+                        "fact (48 stories, 2026-12-19: ~15 nats a chunk against ~1)")
+    p.add_argument("--epochs", type=int, default=30)
+    p.add_argument("--batch", type=int, default=32)
+    p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--holdout", type=float, default=0.15)
+    p.add_argument("--seed", type=int, default=0)
+    a = p.parse_args(argv)
+    src, dst = a.run / f"checkpoint_{a.step}" / "chkpt.pt", a.out_run / f"checkpoint_{a.step}"
+    if a.out_run.resolve() == a.run.resolve() or (dst / "chkpt.pt").exists():
+        raise SystemExit(f"{dst} is the parent or already written: pick another --out_run")
+    if not (a.run / "cortex_diag.jsonl").exists():
+        raise SystemExit(f"{a.run}/cortex_diag.jsonl is missing: the read-outs rebuild the buffer from it")
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.manual_seed(a.seed)
+    d = load(a.values)
+    if Path(d["checkpoint"]).resolve() not in (src.resolve(), src.parent.resolve()):
+        raise SystemExit(f"values were measured on {d['checkpoint']}, not {src}")
+    g = d["geometry"]
+
+    ckpt = torch.load(src, map_location="cpu", weights_only=False)
+    own = {k[len(PRE):]: v for k, v in ckpt["model"].items() if k.startswith(PRE)}
+    buf = PrefixGatedBufferV2(g["D"], n_vec=g["W"], n_slots=g["K"], carries_latent="score_heads.1.weight" in own,
+                              pairing="independent", keep_policy=True)
+    missing, _ = buf.load_state_dict(own, strict=False)
+    if any(not k.startswith("keep_net.") for k in missing):
+        raise SystemExit(f"{src} is not a gated_v2 independent checkpoint: missing {missing}")
+    buf = buf.float().to(dev)
+    learn = {k: v for k, v in buf.named_parameters() if k.startswith(("keep_net.", "score_heads.0."))}
+
+    n = len(d["rows"])
+    perm = torch.randperm(n)
+    cut = max(1, int(n * a.holdout))
+    val, trn = perm[:cut], perm[cut:]
+    if len(trn) < a.batch:
+        raise SystemExit(f"{n} stories leave {len(trn)} to train on; --batch is {a.batch}")
+    value = (d["ans"] + a.text_weight * d["text"]).mean(1)                 # both halves
+    held = {k: d[k][val] for k in ("ans", "text", "dist")} | {"geometry": g}
+
+    def choose():
+        with torch.no_grad():
+            return torch.cat([unroll(buf, d["rows"][i].to(dev))[0].cpu() for i in val.split(a.batch)])
+
+    opt = torch.optim.AdamW(learn.values(), lr=a.lr, weight_decay=0.01)
+    best, best_state = None, None
+    for ep in range(a.epochs + 1):                                         # epoch 0 = before any step
+        if ep:
+            order = trn[torch.randperm(len(trn))]
+            for i in order.split(a.batch)[:len(order) // a.batch]:
+                loss = unroll(buf, d["rows"][i].to(dev), value[i].to(dev))[1]
+                opt.zero_grad(set_to_none=True)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(learn.values(), 1.0)
+                opt.step()
+        ids = choose()
+        got = float(value[val].gather(1, ids).sum(1).mean())
+        print(f"epoch {ep:>3}  held-out value kept {got:+.4f} nats", flush=True)
+        if ep == 0:
+            start = ids
+        if best is None or got > best:
+            best, best_ep, best_ids = got, ep, ids
+            best_state = {k: v.detach().cpu().clone() for k, v in learn.items()}
+
+    rep = {"epoch": best_ep, "value": best, "stories": n, "held_out": cut, "text_weight": a.text_weight}
+    print(f"\nheld-out stories ({cut}), nats better than 64 random rows; in brackets, rows held of the "
+          "chunk with the needed fact")
+    print(f"  {'memory':<10}{'text':>7}  " + "".join(
+        f"{f'answer {lo}-' + (str(hi) if hi < 10 ** 6 else ''):>16}" for lo, hi in BINS
+        if bool(((held['dist'] >= lo) & (held['dist'] <= hi)).any())))
+    R = g["W"] * g["chunks"]
+    table("own", d["own"][val], held, rep)
+    table("newest", torch.arange(R - g["K"], R).expand(cut, -1), held, rep)
+    table("novel3", torch.cat([novel_rows(d["rows"][i].to(dev), g["W"], g["K"]).cpu()
+                               for i in val.split(a.batch)]), held, rep)
+    table("untrained", start, held, rep)
+    table("fitted", best_ids, held, rep)
+    # each story's own best rows by half its rounds, scored on the other half.  Not a
+    # ceiling: one story's values are very noisy, and a policy pools all stories
+    half = [held["ans"][:, h] + a.text_weight * held["text"][:, h] for h in (0, 1)]
+    cross = sum(float((half[1 - h]).gather(1, half[h].topk(g["K"], 1).indices).sum(1).mean()) for h in (0, 1)) / 2
+    rep["per_story_hindsight"] = cross
+    print(f"  per-story hindsight (chosen on half the rounds, scored on the other; noisy, not a "
+          f"ceiling): {cross:+.3f} against fitted {best:+.3f} (epoch {best_ep})")
+    if best_ep == 0:
+        raise SystemExit("no epoch beat the untrained policy on held-out stories: nothing written")
+
+    ckpt.pop("optimizer", None)                                            # branch only, never resume
+    ckpt["model"].update({PRE + k: v for k, v in best_state.items()})
+    ckpt["keep_fit"] = rep
+    dst.mkdir(parents=True, exist_ok=True)
+    torch.save(ckpt, dst / "chkpt.pt")
+    with open(a.run / "cortex_diag.jsonl") as fi, open(a.out_run / "cortex_diag.jsonl", "w") as fo:
+        for line in fi:
+            if line.strip():
+                fo.write(json.dumps({**json.loads(line), "v2_keep_policy": 1}) + "\n")
+    (a.out_run / "keep_fit.json").write_text(json.dumps(rep, indent=2))
+    print(f"wrote {dst}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

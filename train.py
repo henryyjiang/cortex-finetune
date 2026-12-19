@@ -39,6 +39,8 @@ from recipe_utils import (
     resolve_warmup_steps,
     select_fwd_bwd_path,
     WarmCarry,
+    answer_extra,
+    story_order,
 )
 from dataclasses import dataclass, field
 from jsonargparse import CLI
@@ -473,8 +475,24 @@ class CLISettings:
             #                        newest chunk whole (buffers.py KEEP_NOVEL;
             #                        0 = off; needs v2_pairing independent)
             v2_pairing="paired", v2_age_prior=1.0, z_store_norm_target=0.0,
-            v2_keep_novel=0,
-            warm_p=0.0, warm_max_chunks=56,
+            #   v2_keep_policy       gated_v2 only (2026-12-19): E keeps its 64
+            #                        rows by one learned score over stored + new
+            #                        (cortex_memory/keep_policy.py); no age
+            #                        penalty, no slot classes; needs
+            #                        v2_pairing independent
+            #   v2_keep_lr           the keep net's own LR (0 = memory_lr).  It
+            #                        starts untrained, so the x0.1 a limb gives
+            #                        pretrained weights would leave it at init
+            v2_keep_novel=0, v2_keep_policy=False, v2_keep_lr=0.0,
+            #   warm_story_rows      pack rows per story (prepare_recall_mix
+            #                        --babi_span): > 1 shuffles whole stories and
+            #                        keeps the memory warm inside one, empty at
+            #                        its start (replaces the warm_p draw)
+            #   answer_weight        each answer token counts as this many text
+            #                        tokens in the loss (recipe_utils.answer_extra;
+            #                        the pack's answer_len column).  1 = plain LM
+            #                        loss; the LOGGED loss is always the plain one
+            warm_p=0.0, warm_max_chunks=56, warm_story_rows=1, answer_weight=1.0,
             # Z ATTEMPT 2 (J3), cortex_memory/scratchpad.py.  latent_read
             # 'scratch' + latent_encoding 'scratch' is the in-loop scratchpad;
             #   latent_carry_read          False = J3's no-read limb (carry
@@ -673,10 +691,24 @@ class CLISettings:
                 assert self.cortex["v2_pairing"] in ("paired", "independent"), (
                     f"cortex.v2_pairing must be 'paired' or 'independent'; got "
                     f"{self.cortex['v2_pairing']!r}")
+            assert float(self.cortex["v2_keep_lr"]) == 0 or (
+                self.cortex["v2_keep_policy"] and self.muon["use_muon"]
+                and float(self.cortex["memory_lr"]) > 0), (
+                "cortex.v2_keep_lr needs v2_keep_policy, muon and memory_lr > 0: "
+                "nothing else builds its param group")
             wp, wn = float(self.cortex["warm_p"]), int(self.cortex["warm_max_chunks"])
             assert 0.0 <= wp < 1.0, (
                 f"cortex.warm_p ({wp}) must be in [0, 1): rows that start empty "
                 "are the only place the empty-memory case trains")
+            assert float(self.cortex["answer_weight"]) == 1 or (
+                float(self.cortex["answer_weight"]) > 1 and self.cortex["window_backward"]), (
+                "cortex.answer_weight must be >= 1, and above 1 it is built into "
+                "the window_backward path only")
+            assert int(self.cortex["warm_story_rows"]) == 1 or (
+                wp > 0 and int(self.cortex["warm_story_rows"]) > 1
+                and not self.is_parquet_dataset), (
+                "cortex.warm_story_rows > 1 needs warm_p > 0 (the memory has to "
+                "cross rows) and a map-style pack")
             assert wp == 0.0 or wn >= int(self.cortex["cross_chunks"]), (
                 f"cortex.warm_max_chunks ({wn}) < cross_chunks: no row could "
                 "ever start warm")
@@ -1412,8 +1444,10 @@ def startup(cfg: CLISettings):
                    # `independent` limb.  The rest record the condition.
                    # v2_keep_novel persists HARD: rebuilt without it the
                    # eval evicts E by slot class, not the rule it trained on.
+                   # v2_keep_policy persists HARD too: it builds the keep net.
                    "v2_pairing", "v2_age_prior", "z_store_norm_target", "v2_keep_novel",
-                   "warm_p", "warm_max_chunks"):
+                   "v2_keep_policy",
+                   "warm_p", "warm_max_chunks", "warm_story_rows", "answer_weight"):
             setattr(config, _k, cfg.cortex[_k])
         if is_main_process():
             print(f"[cortex] memory ON: K={cfg.cortex['memory_slots']} "
@@ -1680,6 +1714,7 @@ def startup(cfg: CLISettings):
         norms = []
         cortex_params = []  # memory buffers + LoRA; only split out when memory_lr > 0
         memory_lr = float(cfg.cortex["memory_lr"]) if cfg.cortex["use_memory"] else 0.0
+        keep_params, keep_lr = [], float(cfg.cortex["v2_keep_lr"])
 
         if cfg.non_recurrent_model:
             if ("TinyLlama-1.1B-intermediate-step-1431k-3T" in cfg.model_name) or ("Llama-3.2-1B" in cfg.model_name) or ("OLMo-2" in cfg.model_name):
@@ -1718,7 +1753,10 @@ def startup(cfg: CLISettings):
                     # inappropriate for them.  With memory_lr > 0 they get their
                     # own adam group (higher LR, no WD); else they ride the aux
                     # group as before.
-                    cortex_params.append(p)
+                    if keep_lr > 0 and ".keep_net." in n:
+                        keep_params.append(p)
+                    else:
+                        cortex_params.append(p)
                 elif ("norm" in n) or ("ln_f" in n) or ("Wqkv.bias" in n):
                     norms.append(p)
                 elif ("wte" in n) or ("lm_head" in n):
@@ -1760,6 +1798,10 @@ def startup(cfg: CLISettings):
             # decay (decay would pull the identity-init projections toward zero).
             param_groups.append(
                 dict(params=cortex_params, use_muon=False, lr=memory_lr, betas=cfg.optim_config["betas"], eps=cfg.optim_config["eps"], weight_decay=0.0),
+            )
+        if keep_params:
+            param_groups.append(
+                dict(params=keep_params, use_muon=False, lr=keep_lr, betas=cfg.optim_config["betas"], eps=cfg.optim_config["eps"], weight_decay=0.0),
             )
         optimizer = MuonWithAuxAdam(param_groups)
 
@@ -1950,9 +1992,9 @@ def startup(cfg: CLISettings):
         # is identical on every link of a resume chain — which is what makes the
         # slice correct.  It is NOT the order a pre-2026-09-14 run would have
         # drawn, so do not resume an older run across this change.
-        epoch_order = torch.randperm(
-            len(tokenized_dataset), generator=dataloader_generator
-        ).tolist()
+        epoch_order = story_order(
+            len(tokenized_dataset), int(cfg.cortex["warm_story_rows"]),
+            cfg.micro_batch_size, dataloader_generator)
         dataloader = torch.utils.data.DataLoader(
             tokenized_dataset,  # type: ignore
             batch_size=cfg.micro_batch_size,
@@ -2205,9 +2247,13 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
     if float(cfg.cortex["warm_p"]) > 0 and not cfg.cortex["prefix_memory"]:
         raise ValueError("--cortex.warm_p carries a prefix buffer's memory across "
                          "micro-batches; set --cortex.prefix_memory")
+    if int(cfg.cortex["warm_story_rows"]) > 1 and state["distributed"]:
+        raise ValueError("--cortex.warm_story_rows orders the rows itself; the "
+                         "distributed sampler would split stories across ranks")
     warm_carry = (WarmCarry(float(cfg.cortex["warm_p"]),
                             int(cfg.cortex["warm_max_chunks"]),
-                            int(cfg.cortex["cross_chunks"]), seed=cfg.seed)
+                            int(cfg.cortex["cross_chunks"]), seed=cfg.seed,
+                            span=int(cfg.cortex["warm_story_rows"]))
                   if float(cfg.cortex["warm_p"]) > 0 else None)
     # L2: a frozen teacher = the weights this run starts with (the branch), as
     # plain tensors outside `state`, so no checkpoint or optimizer ever sees them
@@ -2465,7 +2511,8 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                     warm_buf = None
                     if warm_carry is not None:
                         warm_buf = get_unwrapped_model(model).cortex.prefix
-                        m_cross = warm_carry.start(warm_buf, input_ids.shape[0])
+                        m_cross = warm_carry.start(warm_buf, input_ids.shape[0],
+                                                   pos=data_step - 1)
                     chunk_losses = []
                     chunk_tokens = []       # unmasked labels per kept chunk
                     n_ng = n_wg = 0
@@ -2482,6 +2529,12 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                     # and lambda * sum_g w_g KL_g, detached, subtracted at the end
                     # so the LOGGED loss stays the CE and still pairs with babi's.
                     m_prev_in, kl_off, kls = None, 0.0, []
+                    ans_w, ans_len = float(cfg.cortex["answer_weight"]), None
+                    if ans_w > 1:
+                        if "answer_len" not in inputs:
+                            raise ValueError("--cortex.answer_weight needs a pack with an "
+                                             "answer_len column (prepare_recall_mix --babi_span)")
+                        ans_len = [int(n) for n in inputs["answer_len"]]
                     for gi, (xc, yc) in enumerate(zip(x_chunks, y_chunks)):
                         # Stop-gradient horizon (AutoCompressor: predicting the
                         # adjacent segment suffices to learn compression).
@@ -2519,11 +2572,12 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                                     get_unwrapped_model_from_module(model),
                                     t_prev, xc, t_in, num_steps, eos_id, params=distill_teacher)
                         m_prev_in = None if m_cross is None else m_cross.detach()
+                        asks = ans_len is not None and gi == len(x_chunks) - 1 and any(ans_len)
                         with torch.autocast(**cfg.amp_args):
                             out = model(xc, labels=yc, num_steps=num_steps,
                                         m_cross_in=m_cross, return_m_cross=True,
                                         eos_mask=(xc == eos_id) if eos_id is not None else None,
-                                        output_details=output_details if t_logp is None
+                                        output_details=output_details if t_logp is None and not asks
                                         else dict(output_details, return_logits=True))
                         # .get(): when no cross-state is active (e.g. K=0 and
                         # ccot_direct=False) the model omits the m_cross field,
@@ -2540,6 +2594,10 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                                 loss_g = loss_g + distill * kl
                                 kls.append(float(kl))
                                 kl_off += distill * chunk_w[gi] * kls[-1]
+                            if asks:
+                                extra = answer_extra(out["logits"], yc, ans_len, ans_w)
+                                loss_g = loss_g + extra
+                                kl_off += chunk_w[gi] * float(extra.detach())      # keep it out of the log
                             if window_bwd:
                                 window.append(loss_g * chunk_w[gi])
                             else:
@@ -2726,6 +2784,8 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                                 if len(_v) == 2:    # independent: E and Z decide apart
                                     cortex_diag_row[_k + "_e"] = float(_v[0])
                                     cortex_diag_row[_k + "_z"] = float(_v[1])
+                        if float(cfg.cortex["answer_weight"]) > 1:
+                            cortex_diag_row["answer_weight"] = float(cfg.cortex["answer_weight"])
                         # measured, so pm_limbs' gate can prove L2 distill ran
                         if float(cfg.cortex["distill_lambda"]) > 0:
                             cortex_diag_row["distill_lambda"] = float(cfg.cortex["distill_lambda"])
@@ -2740,6 +2800,14 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                             cortex_diag_row["v2_n_units"] = len(_pre.score_heads)
                         if getattr(_pre, "keep_novel", 0):
                             cortex_diag_row["v2_keep_novel"] = int(_pre.keep_novel)
+                        if getattr(_pre, "keep_policy", False):
+                            cortex_diag_row["v2_keep_policy"] = 1
+                            if _pre._e_age is not None:
+                                # how old the memory is: is it a memory or a recent summary?
+                                _age = _pre._e_age.float()
+                                cortex_diag_row["e_age_mean"] = float(_age.mean())
+                                cortex_diag_row["e_age_max"] = float(_age.max())
+                                cortex_diag_row["e_share_older_8"] = float((_age > 8).float().mean())
                         if hasattr(_pre, "age_prior"):
                             cortex_diag_row["v2_age_prior"] = float(_pre.age_prior.detach().float().mean())
                         cortex_diag_row["step"] = optimizer_step

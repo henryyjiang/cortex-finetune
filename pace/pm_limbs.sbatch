@@ -116,6 +116,28 @@
 #     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,TASK_MIX=1,RUN_SUFFIX=-mix pace/pm_limbs.sbatch
 #               Read: FAR=1 (Q11) on -far/-farnovel/-farage, TRANSFER=1 (Q12)
 #               on -far and -mix, all STOP_BABI=50558 (tools/stage1_reading.py).
+#   THE LEARNED EVICTION (2026-12-19; Henry: no rules in the model, and a useful
+#   old fact must outlive new rows that matter less).  FROM_FB=1 limbs.
+#     KEEP_POLICY=1 --cortex.v2_keep_policy true: E's 64 stored + 16 new rows
+#                   compete on one learned score (cortex_memory/keep_policy.py).
+#                   No age penalty (E or Z), no slot classes, no age input.
+#                   Option 1: it trains by backprop through the contested swaps.
+#     SPAN=4        data/pg19fw50_babispan4_train_len4096: one story over 4 rows,
+#                   the memory warm inside it and empty at its start, micro-batch
+#                   1, and the gradient through all 8 chunks of a row (the same
+#                   8 chunk-graphs held at once as micro 2 x 4 chunks), so the
+#                   question pays for evictions of rows up to 31 chunks old.
+#                   ANSWER_WEIGHT (default 30): an answer token counts as that many
+#                   text tokens, on BOTH limbs; at 1 book text alone trains the
+#                   eviction, and it only wants recent rows.
+#                   A quarter of -far's questions per update: read -spankeep
+#                   against -span, never against -far.
+#     FB_RUN=pm-babi-fit   branch option 2's fitted policy (pm_limb_readout ROWVALUE=1)
+#                   instead of pm-babi-fb; needs KEEP_POLICY=1.
+#     sbatch --array=9 -t 6:00:00 --export=ALL,FROM_FB=1,SPAN=4,RUN_SUFFIX=-span pace/pm_limbs.sbatch
+#     sbatch --array=9 -t 6:00:00 --export=ALL,FROM_FB=1,SPAN=4,KEEP_POLICY=1,RUN_SUFFIX=-spankeep pace/pm_limbs.sbatch
+#     sbatch --array=9 -t 6:00:00 --export=ALL,FROM_FB=1,SPAN=4,KEEP_POLICY=1,FB_RUN=pm-babi-fit,RUN_SUFFIX=-spanfit pace/pm_limbs.sbatch
+#               Read: FAR=1 on each, STOP_BABI=50558.
 #   All are read against babi (same branch, pack, seed: losses pair per
 #   update) and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
 #   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
@@ -353,6 +375,10 @@ FROM_FB=${FROM_FB:-}
 KEEP_NOVEL=${KEEP_NOVEL:-0}
 AGE_POS=${AGE_POS:-}
 TASK_MIX=${TASK_MIX:-}
+KEEP_POLICY=${KEEP_POLICY:-0}
+SPAN=${SPAN:-1}
+ANSWER_WEIGHT=${ANSWER_WEIGHT:-30}
+FB_RUN=${FB_RUN:-pm-babi-fb}
 if [ -n "$FROM_FB" ]; then
     [ "$LIMB" = "babi" ] || { echo "FROM_FB=1 is for babi (--array=9), not $LIMB"; exit 1; }
     [ -z "$FROM_BABI" ] || { echo "FROM_FB=1 and FROM_BABI=1: pick one branch point"; exit 1; }
@@ -367,8 +393,20 @@ if [ -n "$FROM_FB" ]; then
         BABI_DATA=data/pg19fw50_babimix_train_len4096
         PACK_TASKS=qa1,qa2,qa4,qa6,qa9,qa10
     fi
-elif [ "$KEEP_NOVEL" != "0" ] || [ -n "$AGE_POS" ] || [ -n "$TASK_MIX" ]; then
-    echo "KEEP_NOVEL / AGE_POS / TASK_MIX are FROM_FB=1 limbs"; exit 1
+    if [ "$SPAN" != "1" ]; then
+        { [ "$SPAN" = "4" ] && [ -z "$TASK_MIX" ]; } || {
+            echo "SPAN=$SPAN TASK_MIX=$TASK_MIX: only the qa1/qa2 SPAN=4 pack is built"; exit 1; }
+        BABI_DATA=data/pg19fw50_babispan4_train_len4096
+    fi
+elif [ "$KEEP_NOVEL" != "0" ] || [ -n "$AGE_POS" ] || [ -n "$TASK_MIX" ] \
+        || [ "$KEEP_POLICY" != "0" ] || [ "$SPAN" != "1" ]; then
+    echo "KEEP_NOVEL / AGE_POS / TASK_MIX / KEEP_POLICY / SPAN are FROM_FB=1 limbs"; exit 1
+fi
+if [ "$KEEP_POLICY" != "0" ] && { [ "$KEEP_NOVEL" != "0" ] || [ -n "$AGE_POS" ]; }; then
+    echo "KEEP_POLICY=1 is the learned eviction: not with KEEP_NOVEL or AGE_POS"; exit 1
+fi
+if [ "$FB_RUN" != "pm-babi-fb" ] && [ "$KEEP_POLICY" = "0" ]; then
+    echo "FB_RUN=$FB_RUN holds a fitted keep policy: it needs KEEP_POLICY=1"; exit 1
 fi
 if [ -n "$AGE_POS" ] && [ "$KEEP_NOVEL" = "0" ]; then
     echo "AGE_POS=1 reads ages off the novelty buffer's record: it needs KEEP_NOVEL"; exit 1
@@ -427,6 +465,7 @@ case "$LIMB" in
     recall_ctrl|babi_ctrl) PARENT_RUN=c-chunked; MICRO_BS=1 ;;
     *)           PARENT_RUN=cortex-final; MICRO_BS=2 ;;
 esac
+[ "$SPAN" != "1" ] && MICRO_BS=1
 case "$LIMB" in
     recall|recall_ctrl) DATA_PATH=$RECALL_DATA ;;
     babi|babi_ctrl|babi_age|babi_xb|babi_distill|babi_rowdrop) DATA_PATH=$BABI_DATA ;;
@@ -435,7 +474,7 @@ esac
 BRANCH_PATH="cortex-5b/$PARENT_RUN/checkpoint_$PARENT_STEP"
 [ -n "$IS_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-v2capwarm-long/checkpoint_$PARENT_STEP"
 [ -n "$FROM_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-babi/checkpoint_$PARENT_STEP"
-[ -n "$FROM_FB" ] && BRANCH_PATH="$OUT_DIR/pm-babi-fb/checkpoint_$PARENT_STEP"
+[ -n "$FROM_FB" ] && BRANCH_PATH="$OUT_DIR/$FB_RUN/checkpoint_$PARENT_STEP"
 RUN_NAME=pm-${LIMB}${RUN_SUFFIX:-}
 
 [ -f "$BRANCH_PATH/chkpt.pt" ] || { echo "ERROR: no chkpt.pt under $BRANCH_PATH"; exit 1; }
@@ -477,8 +516,10 @@ PACK_ARGS=""
 python tools/check_pack.py --data "$DATA_PATH" --steps "$CELL_STEPS" \
     --batch_size "$LIMB_BATCH" $PACK_ARGS || { echo "REFUSING: pack too small"; exit 1; }
 if [ -n "$FROM_FB" ]; then
+    PACK_WANT="--expect_far 0.5"
+    [ "$SPAN" != "1" ] && PACK_WANT="--span $SPAN"
     python tools/check_babi_pack.py --data "$DATA_PATH" --tokenizer "$MODEL" \
-        --expect_far 0.5 --expect_stale 0.75 --tasks "$PACK_TASKS" \
+        $PACK_WANT --expect_stale 0.75 --tasks "$PACK_TASKS" \
         || { echo "REFUSING: $DATA_PATH is not the pack this limb pre-registered"; exit 1; }
 fi
 
@@ -528,6 +569,8 @@ else
             [ -n "$WRITE_LOCAL" ] && READ="$READ --cortex.write_segments 4 --cortex.write_global 4 --cortex.write_margin 16"
             [ "$WRITE_W" != "16" ] && READ="$READ --cortex.accum_vecs $WRITE_W --cortex.accum_max $(( WRITE_W * CROSS_CHUNKS ))"
             [ "$KEEP_NOVEL" != "0" ] && READ="$READ --cortex.v2_keep_novel $KEEP_NOVEL"
+            [ "$KEEP_POLICY" != "0" ] && READ="$READ --cortex.v2_keep_policy true --cortex.v2_keep_lr 5e-4"
+            [ "$SPAN" != "1" ] && READ="$READ --cortex.warm_story_rows $SPAN --cortex.answer_weight $ANSWER_WEIGHT --cortex.carry_grad_chunks $CROSS_CHUNKS"
             [ -n "$AGE_POS" ] && READ="$READ --cortex.carry_age_pos true" ;;
         babi_distill) READ="$READ --cortex.distill_lambda $DISTILL_LAMBDA --cortex.distill_prev_tokens $DISTILL_PREV --cortex.distill_teacher_carry $DISTILL_CARRY --cortex.distill_frozen_teacher $DISTILL_FROZEN --cortex.distill_ramp_steps $DISTILL_RAMP" ;;
     esac
@@ -617,7 +660,7 @@ fi
 # 0.250 -> 0.264; job 16397263_9 failed on it), so there is no init to check.
 BETA0=$V2_AGE_PRIOR
 { [ -n "$IS_BABI" ] || [ -n "$RESUME_PATH" ]; } && BETA0=inherited
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" "$KEEP_NOVEL" "${AGE_POS:-0}" <<'GATE'
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" "$KEEP_NOVEL" "${AGE_POS:-0}" "$KEEP_POLICY" "$SPAN" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), sys.argv[7], sys.argv[8]
@@ -710,6 +753,17 @@ if keep_k:
         notes.append(f"v2_keep_novel {keep_k}: E keeps by novelty, so v2_replace_rate is Z's alone")
 elif kn:
     fails.append(f"v2_keep_novel {max(kn)} on a limb without KEEP_NOVEL")
+kp = [v for v in vals("v2_keep_policy") if v]
+if sys.argv[19] != "0":
+    ea, eo = vals("e_age_mean"), vals("e_share_older_8")
+    if len(kp) != len(rows) or not ea:
+        fails.append(f"v2_keep_policy on {len(kp)} of {len(rows)} records: the learned "
+                     "eviction never reached the buffer")
+    else:
+        notes.append(f"v2_keep_policy on: E row age {ea[0]:.1f} -> {ea[-1]:.1f} chunks (mean), "
+                     f"share older than 8 chunks {eo[0]:.2f} -> {eo[-1]:.2f}")
+elif kp:
+    fails.append("v2_keep_policy logged on a limb without KEEP_POLICY")
 if limb == "babi_age" or age_on:
     # novelty buffer: newest chunk + k rows of each older one -> 1 + ceil((64 - W) / k) ages
     want_ab = 1 + -(-(64 - int(sys.argv[16])) // keep_k) if keep_k else None
@@ -824,7 +878,11 @@ if limb in ("v2capwarm", "babi", "babi_age", "babi_xb", "babi_distill", "babi_ro
         # at the cap, so it sits a little under warm_p
         notes.append(f"warm_share {ws[-1]:.3f} (warm_p {warm_p}), mean start depth "
                      f"{vals('warm_mean_depth')[-1]:.1f} chunks")
-        if not 0.5 * warm_p <= ws[-1] <= warm_p + 0.05:
+        span = int(sys.argv[20])
+        if span > 1 and abs(ws[-1] - (1 - 1 / span)) > 0.02:
+            fails.append(f"warm_share {ws[-1]:.3f}, expected {1 - 1 / span} inside {span}-row "
+                         "stories: warm_story_rows never reached the loop")
+        if span == 1 and not 0.5 * warm_p <= ws[-1] <= warm_p + 0.05:
             fails.append(f"warm_share {ws[-1]:.3f} far from warm_p {warm_p}")
     ec = vals("z_e_carried_norm")
     if ec and max(abs(v - e_cap) for v in ec) > 0.02 * e_cap:

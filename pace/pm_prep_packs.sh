@@ -179,4 +179,23 @@ python tools/check_babi_pack.py --data "$FAR_OUT" --tokenizer "$TOK" \
     --expect_far 0.5 --expect_stale 0.75 --tasks qa1,qa2 || exit 1
 python tools/check_babi_pack.py --data "$MIX_OUT" --tokenizer "$TOK" \
     --expect_far 0.5 --expect_stale 0.75 --tasks qa1,qa2,qa4,qa6,qa9,qa10 || exit 1
+
+# BABISPAN  data/pg19fw50_babispan4_train_len4096  (2026-12-19, the learned
+#        eviction limbs, pm_limbs FROM_FB=1 SPAN=4).  One story runs over 4
+#        consecutive rows (32 chunks): facts anywhere in it, the question at the
+#        end of the 4th row, so it reaches 0-31 chunks back.  In every earlier
+#        pack a question reached 7 chunks at most, and the memory a row started
+#        with came from another story, so keeping an old row never paid.  Mix
+#        rows 32,000-47,999 (text no babi pack used), seed 78, qa1/qa2, stale 0.75.
+SPAN_OUT=data/pg19fw50_babispan4_train_len4096
+if [ -d "$SPAN_OUT" ]; then
+    echo "exists, skipping: $SPAN_OUT"
+else
+    python tools/prepare_recall_mix.py --data "$MIX" --tokenizer "$TOK" \
+        --out "$SPAN_OUT" --start_row 32000 --max_rows 16000 --format babi --frac 1.0 \
+        --n_chunks 8 --babi_span 4 --babi_stale 0.75 --seed 78
+fi
+python tools/check_pack.py --data "$SPAN_OUT" --steps 2000 --batch_size 4
+python tools/check_babi_pack.py --data "$SPAN_OUT" --tokenizer "$TOK" --span 4 \
+    --expect_stale 0.75 --tasks qa1,qa2 || exit 1
 echo "packs ready."

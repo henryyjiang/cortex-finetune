@@ -1,0 +1,216 @@
+"""v2_keep_policy (2026-12-19): the learned eviction, its two training signals
+(backprop through contested swaps; measured row value), and the span packs that
+let a question reach facts from earlier rows."""
+from __future__ import annotations
+
+import os
+import random
+import sys
+
+import pytest
+import torch
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in ("", "evals", "tools", "tests"):
+    sys.path.insert(0, os.path.join(REPO, _p))
+
+import check_babi_pack as C  # noqa: E402
+import fit_keep_policy as fit  # noqa: E402
+import measure_row_value as mrv  # noqa: E402
+import prepare_recall_mix as M  # noqa: E402
+from cortex_memory.buffers import PrefixGatedBufferV2  # noqa: E402
+from cortex_memory.keep_policy import contested, retained_value_loss, split_top  # noqa: E402
+from recipe_utils import RING_POINTER_ATTRS, WarmCarry, answer_extra, story_order  # noqa: E402
+from test_babilong_dissect import FakeTok  # noqa: E402
+
+D, W, K = 8, 4, 16
+
+
+def _buf(**kw):
+    torch.manual_seed(0)
+    kw = {"carries_latent": True, "pairing": "independent", "keep_policy": True, **kw}
+    return PrefixGatedBufferV2(D, n_vec=W, n_slots=K, **kw)
+
+
+def _write(g, b=2):
+    return torch.randn(b, W, D, generator=g), torch.randn(b, W, D, generator=g)
+
+
+def test_a_valued_old_row_outlives_any_number_of_chunks():
+    buf, g = _buf(), torch.Generator().manual_seed(1)
+    # the score reads one content feature, never age or slot: rows 1 of chunk 0 carry it
+    buf.e_scores = lambda s, n: torch.cat([s, n], 1)[..., 0]
+    state, writes = None, []
+    for c in range(40):
+        e, z = _write(g)
+        e[..., 0] = e[..., 0].tanh()                                    # distinct, all < 1
+        if c == 0:
+            e[:, 1, 0] = 9.0
+        writes.append(e)
+        state = buf.merge(state, e, z)
+    every = torch.cat(writes, 1)
+    for b in range(2):
+        want = every[b, :, 0].topk(K).indices.sort().values
+        assert torch.equal(state[b, :, :D], every[b, want])            # global top-K, write order
+        assert torch.equal(buf._e_age[b], 40 - want // W)              # 1 = the newest write
+    assert int(buf._e_age.max()) == 40 and "_e_age" in RING_POINTER_ATTRS
+
+
+def test_no_age_penalty_on_either_channel_and_off_is_the_old_buffer():
+    g = torch.Generator().manual_seed(2)
+    ws = [_write(g) for _ in range(9)]
+
+    def run(age_prior, **kw):
+        buf, s = _buf(**kw), None
+        with torch.no_grad():
+            buf.age_prior.fill_(age_prior)
+            for h in buf.score_heads:
+                torch.nn.init.normal_(h.weight, generator=torch.Generator().manual_seed(3))
+        for e, z in ws:
+            s = buf.merge(s, e, z)
+        return s
+    assert torch.equal(run(0.25), run(50.0))                           # beta is not read
+    assert not torch.equal(run(0.25, keep_policy=False), run(50.0, keep_policy=False))
+    assert not any(k.startswith("keep_net") for k in _buf(keep_policy=False).state_dict())
+
+
+def test_contested_gradient_is_the_true_effect_of_each_swap():
+    B, N, k = 1, 7, 5
+    cand = torch.randn(B, N, D)
+    s = torch.tensor([[3.0, -1.0, 2.0, 0.1, 1.0, 0.0, 4.0]], requires_grad=True)
+    G = torch.randn(k, D)
+    out, keep, drop = contested(cand, s, k)
+    assert keep.tolist() == [[0, 2, 3, 4, 6]] and drop.tolist() == [[5, 1]]
+    assert torch.equal(out.detach(), cand[:, keep[0]])                 # the forward is the hard choice
+    (out[0] * G).sum().backward()
+    for weak, dropped in ((3, 5), (4, 1)):                             # closest calls, paired
+        swap = sorted(set(keep[0].tolist()) - {weak} | {dropped})
+        effect = ((cand[0, keep[0]] - cand[0, swap]) * G).sum()
+        p = torch.sigmoid(s[0, weak] - s[0, dropped]).item()
+        assert s.grad[0, weak].item() == pytest.approx(p * (1 - p) * effect.item(), rel=1e-4)
+        assert s.grad[0, dropped].item() == pytest.approx(-s.grad[0, weak].item(), rel=1e-4)
+    assert s.grad[0, 0] == s.grad[0, 6] == 0
+
+
+def test_backprop_reaches_the_policy_through_a_carry():
+    buf, g, s = _buf(), torch.Generator().manual_seed(4), None
+    for _ in range(7):
+        s = buf.merge(s, *_write(g))
+    s[..., :D].pow(3).sum().backward()
+    assert buf.keep_net.head.weight.grad.abs().sum() > 0
+    assert buf.score_heads[0].weight.grad.abs().sum() > 0
+
+
+@pytest.mark.parametrize("kw", [{"pairing": "paired"}, {"keep_novel": 2}])
+def test_refusals(kw):
+    with pytest.raises(ValueError, match="v2_keep_policy"):
+        _buf(**kw)
+
+
+# -- option 2: measured value -------------------------------------------------
+
+def test_row_values_recover_additive_worth_and_sum_to_zero():
+    R = 48
+    true = torch.zeros(R, dtype=torch.float64)
+    true[[5, 17, 30]] = torch.tensor([2.0, 1.0, -1.0], dtype=torch.float64)
+    hands = mrv.deal(R, K, 400, torch.Generator().manual_seed(0))
+    assert all(sorted(h.flatten().tolist()) == list(range(R)) for h in hands[:5])
+    v = mrv.row_values(hands, 10.0 - true[hands].sum(-1), R)
+    assert abs(float(v.sum())) < 1e-9
+    assert v.argsort(descending=True)[:2].tolist() == [5, 17] and int(v.argmin()) == 30
+    assert float(v[5]) == pytest.approx(2.0, abs=0.15)
+    with pytest.raises(ValueError, match="deal"):
+        mrv.deal(R + 1, K, 1, torch.Generator())
+
+
+def test_replay_names_the_rows_a_buffer_holds():
+    rows = torch.randn(2, 10 * W, D)
+    fifo = PrefixGatedBufferV2(D, n_vec=W, n_slots=K)
+    assert torch.equal(mrv.replay(fifo, rows), torch.arange(6 * W, 10 * W).expand(2, -1))
+    with pytest.raises(RuntimeError, match="blends"):
+        mrv.locate_rows(torch.randn(2, K, D), rows)
+
+
+def test_fitting_measured_value_teaches_the_policy_to_hold_old_useful_rows():
+    torch.manual_seed(0)
+    n, chunks = 96, 16
+    rows = torch.randn(n, chunks * W, D)
+    useful = torch.rand(n, chunks * W) < 0.12                          # any chunk, any slot
+    rows[..., 0] = torch.where(useful, 4.0, rows[..., 0].clamp(-1, 1))
+    value = useful.float() + 0.5 * torch.randn(n, chunks * W)          # noisier than one row's worth
+    buf = _buf()
+    start = useful.gather(1, fit.unroll(buf, rows)[0]).float().sum() / useful.sum()
+    learn = [p for k, p in buf.named_parameters() if k.startswith(("keep_net.", "score_heads.0."))]
+    opt = torch.optim.AdamW(learn, lr=2e-3)
+    for _ in range(60):
+        loss = fit.unroll(buf, rows, value)[1]
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    ids = fit.unroll(buf, rows)[0]
+    held = useful.gather(1, ids).float().sum() / useful.sum()
+    oldest = useful[:, :2 * W] & torch.zeros_like(useful).scatter(1, ids, True)[:, :2 * W]
+    assert float(held) > 0.9 > float(start)
+    assert int(oldest.sum()) > 0.8 * int(useful[:, :2 * W].sum())      # not a recent summary
+
+
+def test_value_loss_charges_a_seat_its_opportunity_cost():
+    s = torch.zeros(1, 5, requires_grad=True)
+    retained_value_loss(s, torch.tensor([[1.0, 0, 0, 0, 0]]), 3).backward()
+    assert s.grad[0, 0] < 0 and (s.grad[0, 1:] >= 0).all()
+    assert split_top(torch.tensor([[1.0, 5, 3, 2]]), 2)[0].tolist() == [[1, 2]]
+
+
+# -- option 1: questions that reach back across rows ----------------------------
+
+def test_story_order_walks_each_lane_through_one_story():
+    g = lambda: torch.Generator().manual_seed(7)  # noqa: E731
+    assert story_order(50, 1, 2, g()) == torch.randperm(50, generator=g()).tolist()
+    order = torch.tensor(story_order(42, 4, 2, g())).view(-1, 4, 2)    # [stories / 2, row, lane]
+    assert (order % 4 == torch.arange(4).view(1, 4, 1)).all()
+    assert (order // 4 == order[:, :1] // 4).all()
+    assert len(set(order.flatten().tolist())) == order.numel() == 40
+
+
+def test_warm_carry_stays_inside_a_story():
+    wc, buf = WarmCarry(0.75, max_chunks=8, n_chunks=8, span=4), _buf()
+    warm = []
+    for pos in range(2, 12):                                           # a resume lands mid-story
+        warm.append(wc.start(buf, 1, pos=pos) is not None)
+        wc.end(buf, torch.zeros(1, K, 2 * D))
+    assert warm == [False, True, False, True, True, True, False, True, True, True]
+
+
+def test_span_rows_cut_a_story_that_still_replays():
+    tok = FakeTok()
+    filler = (tok(" ".join(["word"] * 50), add_special_tokens=False).input_ids * 60)
+    L, span = 8 * 128, 3
+    rows = [filler[:L + 1] for _ in range(span)]
+    backs = set()
+    for seed in range(30):
+        ids, meta = M.babi_row(M.join_rows(rows), random.Random(seed), tok, 8 * span, 8, 4, 8)
+        cut = M.cut_rows(ids, span)
+        assert [len(r) for r in cut] == [L + 1] * span
+        assert all(a[-1] == b[0] for a, b in zip(cut, cut[1:]))        # the label of one row opens the next
+        assert M.join_rows(cut) == ids
+        m = C.row_meta(M.join_rows(cut), tok, 8 * span)
+        assert m["ok"] and m["distance"] == meta["distance"]
+        backs.add(meta["distance"] // 8)
+    assert backs == {0, 1, 2}                                          # facts from earlier rows are asked about
+
+
+def test_answer_weight_counts_an_answer_token_as_many():
+    torch.manual_seed(0)
+    logits, y = torch.randn(2, 10, 7), torch.randint(0, 7, (2, 10))
+    y[1, :4] = -100
+    ce = torch.nn.functional.cross_entropy(logits.transpose(1, 2), y, reduction="none")
+    plain, n = ce.sum() / 16, 16
+    got = plain + answer_extra(logits, y, [2, 0], 30.0)                # lane 0 ends in a 2-token answer
+    assert got.item() == pytest.approx(((ce.sum() + 29 * ce[0, -2:].sum()) / n).item(), rel=1e-5)
+    assert float(answer_extra(logits, y, [2, 1], 1.0)) == 0.0
+
+
+def test_fact_reference_holds_the_needed_chunk_and_the_newest_rest():
+    assert mrv.fact_rows(40, 4, 16, 8).tolist() == [8, 9, 10, 11] + list(range(28, 40))
+    assert mrv.fact_rows(40, 4, 16, 2).tolist() == list(range(24, 40))    # already among the newest
+    assert mrv.fact_rows(40, 4, 16, 0).tolist() == list(range(24, 40))    # the question chunk itself

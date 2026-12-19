@@ -212,7 +212,21 @@ def babi_row(ids, rng: random.Random, tok, n_chunks: int, margin: int,
     sup_chunk = min((pos[sup] + shift) // chunk_len, n_chunks - 1)
     return new, {"task": task, "answer": ans, "n_facts": len(facts),
                  "distance": n_chunks - 1 - sup_chunk, "far": far,
-                 "stale": stale and task == "qa1"}
+                 "stale": stale and task == "qa1", "probe_len": len(probe),
+                 "answer_len": len(tok(" " + ans, add_special_tokens=False).input_ids)}
+
+
+def join_rows(rows: list) -> list:
+    """Consecutive pack rows as one stream.  Each holds L + 1 tokens (the last is
+    only a label), so all but the final row give their first L."""
+    return [t for r in rows[:-1] for t in r[:-1]] + list(rows[-1])
+
+
+def cut_rows(ids: list, span: int) -> list:
+    """join_rows undone: `span` rows of L + 1, each ending on the next one's
+    first token."""
+    L = (len(ids) - 1) // span
+    return [ids[j * L:(j + 1) * L + 1] for j in range(span)]
 
 
 def main() -> int:
@@ -258,6 +272,11 @@ def main() -> int:
     ap.add_argument("--babi_tasks", default="qa1,qa2",
                     help="tasks drawn per babi row: qa1 qa2 and babi_tasks.MIX_TASKS "
                          "(qa4 qa6 qa9 qa10); the held-out qa3 qa5 qa7 qa8 are refused")
+    ap.add_argument("--babi_span", type=int, default=1,
+                    help="rows per story: facts anywhere in SPAN consecutive rows, "
+                         "the question at the end of the last, so it can reach "
+                         "SPAN x --n_chunks chunks back.  Train with "
+                         "--cortex.warm_story_rows SPAN")
     ap.add_argument("--start_row", type=int, default=0,
                     help="skip this many rows of --data first (a pack on text "
                          "an earlier pack did not use)")
@@ -355,12 +374,42 @@ def main() -> int:
             return {"input_ids": new_ids, "attention_mask": [1] * row_len}
         return {"input_ids": new_ids}
 
+    def augment_span(batch, idxs):
+        rows = batch["input_ids"]
+        masks = batch.get("attention_mask") or [[1]] * len(rows)
+        rng = random.Random(args.seed * 1_000_003 + idxs[0])
+        out = {**{k: list(v) for k, v in batch.items()}, "answer_len": [0] * len(rows)}
+        if len(rows) < args.babi_span or any(m[-1] != 1 for m in masks):
+            stats["not_full"] += 1
+            return out
+        if rng.random() >= args.frac:
+            stats["plain"] += 1
+            return out
+        stale = args.babi_stale > 0 and rng.random() < args.babi_stale
+        new, meta = babi_row(join_rows(rows), rng, tok, args.n_chunks * args.babi_span,
+                             args.margin, lo_f, hi_f, stale=stale, tasks=babi_tasks)
+        out["input_ids"] = cut_rows(new, args.babi_span)
+        out["answer_len"][-1] = meta["answer_len"]
+        stats["augmented"] += 1
+        lap = f"{meta['task']}_rows_back_{meta['distance'] // args.n_chunks}"
+        stats[lap] = stats.get(lap, 0) + 1
+        return out
+
+    if args.babi_span > 1:
+        if args.format != "babi" or args.babi_far or args.num_proc > 1:
+            raise SystemExit("--babi_span is for --format babi, num_proc 1, without "
+                             "--babi_far (its facts already lie anywhere in the span)")
+        ds = ds.select(range(len(ds) // args.babi_span * args.babi_span))
+
     # num_proc=1 by default: the stats dict and rng-by-idx stay exact; the map
     # is tokenizer-bound but cheap (facts/probes are ~20 tokens each).
     # None, not 1: datasets 4.x runs num_proc=1 in a worker process, so the
     # stats dict came back all zeros (babi + babifar packs, 2026-12-17)
-    out = ds.map(augment_babi if args.format == "babi" else augment,
-                 with_indices=True, num_proc=args.num_proc if args.num_proc > 1 else None)
+    if args.babi_span > 1:
+        out = ds.map(augment_span, with_indices=True, batched=True, batch_size=args.babi_span)
+    else:
+        out = ds.map(augment_babi if args.format == "babi" else augment,
+                     with_indices=True, num_proc=args.num_proc if args.num_proc > 1 else None)
     out.save_to_disk(args.out)
     print(f"saved {len(out)} rows -> {args.out}")
     print(f"stats: {stats}")

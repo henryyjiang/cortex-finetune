@@ -31,7 +31,7 @@ for _p in (_HERE, os.path.join(os.path.dirname(_HERE), "evals")):
 import babi_tasks as BT  # noqa: E402
 import diag_babilong_dissect as D  # noqa: E402
 from eval_babilong import build_suffix  # noqa: E402
-from prepare_recall_mix import FAR_D  # noqa: E402
+from prepare_recall_mix import FAR_D, join_rows  # noqa: E402
 
 ALL_TASKS = ("qa1", "qa2") + BT.MIX_TASKS + BT.HELD_OUT
 _QA = re.compile(r"\nQuestion: ([^\n]*)\nAnswer: ([^\n]*)\Z")
@@ -117,6 +117,7 @@ def main() -> int:
     ap.add_argument("--tokenizer", required=True)
     ap.add_argument("--rows", type=int, default=2000, help="rows read, evenly spaced over the pack")
     ap.add_argument("--n_chunks", type=int, default=8)
+    ap.add_argument("--span", type=int, default=1, help="rows per story (--babi_span)")
     ap.add_argument("--expect_far", type=float)
     ap.add_argument("--expect_stale", type=float, help="the forced stale share of qa1 rows")
     ap.add_argument("--tasks", help="comma list: exactly these tasks, near-uniform")
@@ -125,9 +126,12 @@ def main() -> int:
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(a.tokenizer)
     ds = load_from_disk(a.data)
-    idx = sorted({int(i * len(ds) / a.rows) for i in range(min(a.rows, len(ds)))})
-    s = summarize([row_meta(ds[i]["input_ids"], tok, a.n_chunks) for i in idx])
-    print(f"{a.data}: {s['n']} rows read, replay ok {s['ok']:.3f}")
+    n = len(ds) // a.span                                   # stories
+    take = min(a.rows, n)
+    idx = [i * n // take for i in range(take)]
+    s = summarize([row_meta(join_rows([ds[i * a.span + j]["input_ids"] for j in range(a.span)]),
+                            tok, a.n_chunks * a.span) for i in idx])
+    print(f"{a.data}: {s['n']} stories of {a.span} row(s) read, replay ok {s['ok']:.3f}")
     print("  tasks   " + "  ".join(f"{t} {v:.3f}" for t, v in s["tasks"].items()))
     print(f"  far     {s['far']:.3f}   (every fact >= {FAR_D} chunks back)")
     print(f"  stale   {s['stale_qa1']}   (qa1 rows with an earlier move elsewhere)")
