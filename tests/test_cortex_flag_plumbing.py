@@ -94,6 +94,7 @@ class TestTheFlagReachesTheModelConfig:
         "freeze_loop",         # which params get gradient: training only
         "memory_lr",           # an optimizer group: training only
         "v2_keep_lr",          # the keep net's optimizer group: training only
+        "v2_keep_only",        # which params get gradient: training only
         "diag_interval",       # how often health rows are written
         "cross_chunks",        # the eval sets its own --n_chunks
         "eos_from_tokens",     # re-supplied by the read-out's --set flags

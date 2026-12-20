@@ -123,20 +123,24 @@
 #                   No age penalty (E or Z), no slot classes, no age input.
 #                   It starts from row novelty (what KEEP_NOVEL keeps by rule,
 #                   here a trained weight; diag keep_w_novel, e_nov_held/dropped).
-#                   Option 1: it trains by backprop through the contested swaps.
+#                   Option 1: it trains by backprop through the contested swaps,
+#                   with the LANGUAGE MODEL FROZEN (v2_keep_only, 2026-12-20).
+#                   The far pack moved questions 5+ chunks back from 12% to 57%,
+#                   mostly facts the buffer had evicted, and the model learned to
+#                   stop trusting its memory (-far R d=1 0.48 -> 0.24, -farnovel
+#                   0.08).  59% of SPAN=4's are 5+ back, so the same would happen.
 #     SPAN=4        data/pg19fw50_babispan4_train_len4096: one story over 4 rows,
 #                   the memory warm inside it and empty at its start, micro-batch
 #                   1, and the gradient through all 8 chunks of a row (the same
 #                   8 chunk-graphs held at once as micro 2 x 4 chunks), so the
 #                   question pays for evictions of rows up to 31 chunks old.
 #                   ANSWER_WEIGHT (default 30): an answer token counts as that many
-#                   text tokens, on BOTH limbs; at 1 book text alone trains the
+#                   text tokens; at 1 book text alone trains the
 #                   eviction, and it only wants recent rows.
-#                   A quarter of -far's questions per update: read -spankeep
-#                   against -span, never against -far.
+#                   Needs KEEP_POLICY=1.  No twin: the model is fb's own, so read
+#                   it against keep_start/ (pm_limb_readout NOVEL=1 KEEP_START=1).
 #     FB_RUN=pm-babi-fit   branch option 2's fitted policy (pm_limb_readout ROWVALUE=1)
 #                   instead of pm-babi-fb; needs KEEP_POLICY=1.
-#     sbatch --array=9 -t 6:00:00 --export=ALL,FROM_FB=1,SPAN=4,RUN_SUFFIX=-span pace/pm_limbs.sbatch
 #     sbatch --array=9 -t 6:00:00 --export=ALL,FROM_FB=1,SPAN=4,KEEP_POLICY=1,RUN_SUFFIX=-spankeep pace/pm_limbs.sbatch
 #     sbatch --array=9 -t 6:00:00 --export=ALL,FROM_FB=1,SPAN=4,KEEP_POLICY=1,FB_RUN=pm-babi-fit,RUN_SUFFIX=-spanfit pace/pm_limbs.sbatch
 #               Read: FAR=1 on each, STOP_BABI=50558.
@@ -407,6 +411,10 @@ fi
 if [ "$KEEP_POLICY" != "0" ] && { [ "$KEEP_NOVEL" != "0" ] || [ -n "$AGE_POS" ]; }; then
     echo "KEEP_POLICY=1 is the learned eviction: not with KEEP_NOVEL or AGE_POS"; exit 1
 fi
+if { [ "$KEEP_POLICY" = "0" ] && [ "$SPAN" != "1" ]; } || { [ "$KEEP_POLICY" != "0" ] && [ "$SPAN" = "1" ]; }; then
+    echo "SPAN=4 and KEEP_POLICY=1 go together: the span pack would teach an unfrozen model to"
+    echo "ignore its memory, and the policy has nothing to learn from 8-chunk stories"; exit 1
+fi
 if [ "$FB_RUN" != "pm-babi-fb" ] && [ "$KEEP_POLICY" = "0" ]; then
     echo "FB_RUN=$FB_RUN holds a fitted keep policy: it needs KEEP_POLICY=1"; exit 1
 fi
@@ -571,7 +579,7 @@ else
             [ -n "$WRITE_LOCAL" ] && READ="$READ --cortex.write_segments 4 --cortex.write_global 4 --cortex.write_margin 16"
             [ "$WRITE_W" != "16" ] && READ="$READ --cortex.accum_vecs $WRITE_W --cortex.accum_max $(( WRITE_W * CROSS_CHUNKS ))"
             [ "$KEEP_NOVEL" != "0" ] && READ="$READ --cortex.v2_keep_novel $KEEP_NOVEL"
-            [ "$KEEP_POLICY" != "0" ] && READ="$READ --cortex.v2_keep_policy true --cortex.v2_keep_lr 5e-4"
+            [ "$KEEP_POLICY" != "0" ] && READ="$READ --cortex.v2_keep_policy true --cortex.v2_keep_lr 5e-4 --cortex.v2_keep_only true"
             [ "$SPAN" != "1" ] && READ="$READ --cortex.warm_story_rows $SPAN --cortex.answer_weight $ANSWER_WEIGHT --cortex.carry_grad_chunks $CROSS_CHUNKS"
             [ -n "$AGE_POS" ] && READ="$READ --cortex.carry_age_pos true" ;;
         babi_distill) READ="$READ --cortex.distill_lambda $DISTILL_LAMBDA --cortex.distill_prev_tokens $DISTILL_PREV --cortex.distill_teacher_carry $DISTILL_CARRY --cortex.distill_frozen_teacher $DISTILL_FROZEN --cortex.distill_ramp_steps $DISTILL_RAMP" ;;
@@ -761,6 +769,8 @@ if sys.argv[19] != "0":
     if len(kp) != len(rows) or not ea:
         fails.append(f"v2_keep_policy on {len(kp)} of {len(rows)} records: the learned "
                      "eviction never reached the buffer")
+    elif set(vals("v2_keep_only")) != {1}:
+        fails.append("v2_keep_only is not 1 on every record: the language model was training too")
     else:
         notes.append(f"v2_keep_policy on: E row age {ea[0]:.1f} -> {ea[-1]:.1f} chunks (mean), "
                      f"share older than 8 chunks {eo[0]:.2f} -> {eo[-1]:.2f}")

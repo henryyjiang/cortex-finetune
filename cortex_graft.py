@@ -2556,6 +2556,19 @@ def _unwrap_for_reset(model):
     return m
 
 
+def set_keep_only_trainable(model) -> int:
+    """cortex.v2_keep_only: freeze everything but the learned eviction's keep net.
+    -> number of trainable parameters (tensors)."""
+    n = 0
+    for name, p in _unwrap_for_reset(model).named_parameters():
+        want = ".keep_net." in name
+        p.requires_grad_(want)
+        n += int(want)
+    if not n:
+        raise ValueError("v2_keep_only found no keep_net parameter: the whole model is frozen")
+    return n
+
+
 def set_read_only_trainable(model) -> tuple:
     """P3.0 tier 1.5: freeze EVERYTHING except the in-loop read module.
 

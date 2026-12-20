@@ -240,6 +240,7 @@ def test_from_fb_wires_the_step5_and_mix_limbs():
     # the knobs are refused off a FROM_FB limb, and age needs the novelty record
     assert 'echo "KEEP_NOVEL / AGE_POS / TASK_MIX / KEEP_POLICY / SPAN are FROM_FB=1 limbs"; exit 1' in s
     assert "AGE_POS=1 reads ages off the novelty buffer's record: it needs KEEP_NOVEL" in s
+    assert "SPAN=4 and KEEP_POLICY=1 go together" in s
 
 
 def test_the_limb_gate_checks_novelty_keep_and_its_ages(tmp_path):
@@ -261,10 +262,12 @@ def test_the_limb_gate_checks_novelty_keep_and_its_ages(tmp_path):
 
 def test_the_limb_gate_checks_the_learned_eviction_and_its_stories(tmp_path):
     rows = _babi_diag(0.0, 0)
-    on = [dict(r, v2_keep_policy=1, e_age_mean=6.0, e_share_older_8=0.2, warm_share=0.75) for r in rows]
+    on = [dict(r, v2_keep_policy=1, v2_keep_only=1, e_age_mean=6.0, e_share_older_8=0.2, warm_share=0.75) for r in rows]
     ok = _run_limb_gate(tmp_path, "babi", on, policy="1", span="4")
     assert ok.returncode == 0 and "E row age 6.0" in ok.stdout, ok.stdout + ok.stderr
     assert _run_limb_gate(tmp_path, "babi", rows, policy="1").returncode == 1            # flag lost
+    thawed = _run_limb_gate(tmp_path, "babi", [dict(r, v2_keep_only=0) for r in on], policy="1", span="4")
+    assert thawed.returncode == 1 and "the language model was training too" in thawed.stdout
     assert _run_limb_gate(tmp_path, "babi", on).returncode == 1                          # policy without the flag
     bad = _run_limb_gate(tmp_path, "babi", [dict(r, warm_share=0.7) for r in on], policy="1", span="4")
     assert bad.returncode == 1 and "warm_story_rows never reached the loop" in bad.stdout

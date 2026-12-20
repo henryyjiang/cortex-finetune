@@ -235,3 +235,15 @@ def test_fact_reference_holds_the_needed_chunk_and_the_newest_rest():
     assert mrv.fact_rows(40, 4, 16, 8).tolist() == [8, 9, 10, 11] + list(range(28, 40))
     assert mrv.fact_rows(40, 4, 16, 2).tolist() == list(range(24, 40))    # already among the newest
     assert mrv.fact_rows(40, 4, 16, 0).tolist() == list(range(24, 40))    # the question chunk itself
+
+
+def test_keep_only_freezes_all_but_the_keep_net():
+    import cortex_graft
+    m = torch.nn.Module()
+    m.cortex, m.lm = torch.nn.Module(), torch.nn.Linear(2, 2)
+    m.cortex.prefix = _buf()
+    n = cortex_graft.set_keep_only_trainable(m)
+    free = [k for k, p in m.named_parameters() if p.requires_grad]
+    assert n == len(free) > 0 and all(k.startswith("cortex.prefix.keep_net.") for k in free)
+    with pytest.raises(ValueError, match="frozen"):
+        cortex_graft.set_keep_only_trainable(torch.nn.Linear(2, 2))

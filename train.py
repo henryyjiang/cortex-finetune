@@ -26,6 +26,7 @@ from contextlib import nullcontext
 from stateful_parquet_dataset import get_parquet_dataloader
 from cortex_graft import reset_cortex_graft_init as _reset_cortex_graft_init
 from cortex_graft import set_read_only_trainable as _set_read_only_trainable
+from cortex_graft import set_keep_only_trainable
 from cortex_memory.chunking import random_chunk_sizes, detach_old_vecs
 from cortex_memory.health import training_diag
 from recipe_utils import (
@@ -484,7 +485,12 @@ class CLISettings:
             #   v2_keep_lr           the keep net's own LR (0 = memory_lr).  It
             #                        is new, so the x0.1 a limb gives
             #                        pretrained weights would leave it at init
-            v2_keep_novel=0, v2_keep_policy=False, v2_keep_lr=0.0,
+            #   v2_keep_only         train the keep net and nothing else.  Questions
+            #                        about evicted facts teach the MODEL to ignore
+            #                        its memory (pm-babi-far, 2026-12-20: R at d=1
+            #                        0.48 -> 0.24); the policy alone can only evict
+            #                        better
+            v2_keep_novel=0, v2_keep_policy=False, v2_keep_lr=0.0, v2_keep_only=False,
             #   warm_story_rows      pack rows per story (prepare_recall_mix
             #                        --babi_span): > 1 shuffles whole stories and
             #                        keeps the memory warm inside one, empty at
@@ -697,6 +703,11 @@ class CLISettings:
                 and float(self.cortex["memory_lr"]) > 0), (
                 "cortex.v2_keep_lr needs v2_keep_policy, muon and memory_lr > 0: "
                 "nothing else builds its param group")
+            assert not self.cortex["v2_keep_only"] or (
+                float(self.cortex["v2_keep_lr"]) > 0 and not self.cortex["freeze_loop"]
+                and not self.train_read_only), (
+                "cortex.v2_keep_only needs v2_keep_lr > 0 (its own param group) and "
+                "no other freeze")
             wp, wn = float(self.cortex["warm_p"]), int(self.cortex["warm_max_chunks"])
             assert 0.0 <= wp < 1.0, (
                 f"cortex.warm_p ({wp}) must be in [0, 1): rows that start empty "
@@ -1680,6 +1691,10 @@ def startup(cfg: CLISettings):
         n_frozen = set_loop_trainable(model, trainable=False)
         if is_main_process():
             print(f"[cortex] froze {n_frozen} loop (adapter+core_block) params")
+    if cfg.cortex["use_memory"] and cfg.cortex["v2_keep_only"]:
+        n_keep = set_keep_only_trainable(model)
+        if is_main_process():
+            print(f"[cortex] v2_keep_only: training {n_keep} keep net params, everything else frozen")
     if cfg.train_read_only:
         if cfg.cortex["freeze_loop"]:
             raise ValueError(
@@ -1800,6 +1815,10 @@ def startup(cfg: CLISettings):
             param_groups.append(
                 dict(params=cortex_params, use_muon=False, lr=memory_lr, betas=cfg.optim_config["betas"], eps=cfg.optim_config["eps"], weight_decay=0.0),
             )
+        if cfg.cortex["v2_keep_only"]:
+            # Muon fills a missing grad with zeros and still applies weight decay
+            for g in param_groups:
+                g["lr"] = g["weight_decay"] = 0.0
         if keep_params:
             param_groups.append(
                 dict(params=keep_params, use_muon=False, lr=keep_lr, betas=cfg.optim_config["betas"], eps=cfg.optim_config["eps"], weight_decay=0.0),
@@ -2803,6 +2822,7 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                             cortex_diag_row["v2_keep_novel"] = int(_pre.keep_novel)
                         if getattr(_pre, "keep_policy", False):
                             cortex_diag_row["v2_keep_policy"] = 1
+                            cortex_diag_row["v2_keep_only"] = int(cfg.cortex["v2_keep_only"])
                             if _pre._e_age is not None:
                                 # how old the memory is: is it a memory or a recent summary?
                                 _age = _pre._e_age.float()
