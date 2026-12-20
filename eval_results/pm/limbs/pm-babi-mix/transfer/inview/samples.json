@@ -1,0 +1,372 @@
+{
+  "qa1": [
+    {
+      "bucket": "0k",
+      "question": "Where is Mary? ",
+      "gold": "bathroom",
+      "pred": " bathroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Where is Sandra? ",
+      "gold": "kitchen",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Where is Mary? ",
+      "gold": "kitchen",
+      "pred": " office\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Where is John? ",
+      "gold": "kitchen",
+      "pred": " office\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Where is Sandra? ",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    }
+  ],
+  "qa2": [
+    {
+      "bucket": "0k",
+      "question": "Where is the football? ",
+      "gold": "kitchen",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Where is the milk? ",
+      "gold": "garden",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Where is the apple? ",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Where is the apple? ",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Where is the apple? ",
+      "gold": "kitchen",
+      "pred": " bedroom\n\n",
+      "correct": false
+    }
+  ],
+  "qa3": [
+    {
+      "bucket": "0k",
+      "question": "Where was the football before the garden? ",
+      "gold": "kitchen",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Where was the apple before the kitchen? ",
+      "gold": "bathroom",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Where was the apple before the garden? ",
+      "gold": "kitchen",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Where was the apple before the bedroom? ",
+      "gold": "garden",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Where was the football before the bathroom? ",
+      "gold": "kitchen",
+      "pred": " bedroom\n\n",
+      "correct": false
+    }
+  ],
+  "qa4": [
+    {
+      "bucket": "0k",
+      "question": "What is the bathroom east of?",
+      "gold": "bedroom",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "What is south of the office?",
+      "gold": "kitchen",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "What is north of the office?",
+      "gold": "garden",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "What is the bedroom north of?",
+      "gold": "garden",
+      "pred": " bathroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "What is the bathroom south of?",
+      "gold": "garden",
+      "pred": " bedroom\n\n",
+      "correct": false
+    }
+  ],
+  "qa5": [
+    {
+      "bucket": "0k",
+      "question": "Who did Fred give the football to? ",
+      "gold": "Jeff",
+      "pred": " Jeff\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Who did Mary give the milk to? ",
+      "gold": "Bill",
+      "pred": " Bill\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Who did Fred give the milk to? ",
+      "gold": "Jeff",
+      "pred": " Mary\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "What did Mary give to Fred? ",
+      "gold": "milk",
+      "pred": " apple\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Who received the milk? ",
+      "gold": "Fred",
+      "pred": " Fred\n\n",
+      "correct": true
+    }
+  ],
+  "qa6": [
+    {
+      "bucket": "0k",
+      "question": "Is John in the hallway? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Is John in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Daniel in the office? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Daniel in the hallway? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Sandra in the office? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    }
+  ],
+  "qa7": [
+    {
+      "bucket": "0k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "How many objects is Sandra carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "one",
+      "pred": " none\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "How many objects is Mary carrying? ",
+      "gold": "none",
+      "pred": " none\n\n",
+      "correct": true
+    }
+  ],
+  "qa8": [
+    {
+      "bucket": "0k",
+      "question": "What is Daniel carrying? ",
+      "gold": "nothing",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "What is John carrying? ",
+      "gold": "milk",
+      "pred": " milk\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "What is Daniel carrying? ",
+      "gold": "football",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "What is Sandra carrying? ",
+      "gold": "nothing",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "What is Sandra carrying? ",
+      "gold": "apple",
+      "pred": " milk\n\n",
+      "correct": false
+    }
+  ],
+  "qa9": [
+    {
+      "bucket": "0k",
+      "question": "Is Sandra in the bedroom? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Mary in the bathroom? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Mary in the kitchen? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Sandra in the hallway? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    }
+  ],
+  "qa10": [
+    {
+      "bucket": "0k",
+      "question": "Is Julie in the cinema? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Fred in the cinema? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Mary in the school? ",
+      "gold": "no",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Bill in the school? ",
+      "gold": "maybe",
+      "pred": " yes\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "0k",
+      "question": "Is Bill in the office? ",
+      "gold": "yes",
+      "pred": " yes\n\n",
+      "correct": true
+    }
+  ]
+}
