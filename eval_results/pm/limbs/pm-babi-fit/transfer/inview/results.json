@@ -1,0 +1,74 @@
+{
+  "cortex-pm": {
+    "qa1": {
+      "0k": {
+        "correct": 51,
+        "total": 100,
+        "accuracy": 0.51
+      }
+    },
+    "qa2": {
+      "0k": {
+        "correct": 25,
+        "total": 100,
+        "accuracy": 0.25
+      }
+    },
+    "qa3": {
+      "0k": {
+        "correct": 17,
+        "total": 100,
+        "accuracy": 0.17
+      }
+    },
+    "qa4": {
+      "0k": {
+        "correct": 41,
+        "total": 100,
+        "accuracy": 0.41
+      }
+    },
+    "qa5": {
+      "0k": {
+        "correct": 46,
+        "total": 100,
+        "accuracy": 0.46
+      }
+    },
+    "qa6": {
+      "0k": {
+        "correct": 48,
+        "total": 100,
+        "accuracy": 0.48
+      }
+    },
+    "qa7": {
+      "0k": {
+        "correct": 46,
+        "total": 100,
+        "accuracy": 0.46
+      }
+    },
+    "qa8": {
+      "0k": {
+        "correct": 37,
+        "total": 100,
+        "accuracy": 0.37
+      }
+    },
+    "qa9": {
+      "0k": {
+        "correct": 38,
+        "total": 100,
+        "accuracy": 0.38
+      }
+    },
+    "qa10": {
+      "0k": {
+        "correct": 41,
+        "total": 100,
+        "accuracy": 0.41
+      }
+    }
+  }
+}
