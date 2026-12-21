@@ -12,7 +12,7 @@ is >= the forced share).
 
   python tools/check_babi_pack.py --data data/pg19fw50_babifar_train_len4096 \\
       --tokenizer ckpts/olmo-retrofit-cortex --expect_far 0.5 --expect_stale 0.75
-Exit 1 when a pre-set expectation misses: replay disagrees on > 2% of rows,
+Exit 1 when a pre-set expectation misses: replay disagrees on > 2% of the rows that end in a question,
 far off by > 0.05, stale (qa1) under the forced share - 0.05, or the tasks
 seen are not --tasks.
 """
@@ -84,9 +84,12 @@ def row_meta(ids, tok, n_chunks: int = 8) -> dict:
 def summarize(metas: list) -> dict:
     n = len(metas)
     ok = [m for m in metas if m["ok"]]
+    # replay is judged on stories that end in a question: a padded row leaves its
+    # story plain (1 - 0.981^4 = 7.4% at span 4); the task shares bound that share
+    asked = [m for m in metas if m["task"] is not None]
     q1 = [m for m in ok if m["task"] == "qa1"]
     tasks = collections.Counter(m["task"] for m in metas)
-    return {"n": n, "ok": len(ok) / max(n, 1),
+    return {"n": n, "ok": len(ok) / max(len(asked), 1),
             "tasks": {t: c / max(n, 1) for t, c in sorted(tasks.items(), key=lambda kv: str(kv[0]))},
             "far": sum(m["far"] for m in ok) / max(len(ok), 1),
             "stale_qa1": sum(m["stale"] for m in q1) / max(len(q1), 1) if q1 else None,
