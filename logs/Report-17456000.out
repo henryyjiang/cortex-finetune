@@ -1,0 +1,106 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-21-2026 16:18:11
+Job ID:    17456000
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_prep
+Partition: cpu-small
+QOS:       inferno
+---------------------------------------
+limb out dir: cortex-pm -> /storage/home/hcoda1/3/hjiang420/scratch/cortex-pm
+exists, skipping: data/pg19fw50_recall_train_len4096
+exists, skipping: data/pg19_val_recall_len4096
+pack      : data/pg19fw50_recall_train_len4096
+  rows    : 16,000  x 4097 ids/row (4096 usable)
+  tokens  : 0.066B
+budget    : 2,000 steps x 4 seq = 8,000 rows = 0.033B tokens
+coverage  : 2.00x the budget (+8,000 rows, +2,000 steps)
+
+OK: pack covers the budget with margin.
+data/pg19fw50_recall_train_len4096: 16000 rows, probe present in 291/300 of the first 300 row tails
+data/pg19_val_recall_len4096: 400 rows, probe present in 290/300 of the first 300 row tails
+exists, skipping: data/pg19fw50_babi_train_len4096
+pack      : data/pg19fw50_babi_train_len4096
+  rows    : 16,000  x 4097 ids/row (4096 usable)
+  tokens  : 0.066B
+budget    : 2,000 steps x 4 seq = 8,000 rows = 0.033B tokens
+coverage  : 2.00x the budget (+8,000 rows, +2,000 steps)
+
+OK: pack covers the budget with margin.
+exists, skipping: data/pg19fw50_babifar_train_len4096
+pack      : data/pg19fw50_babifar_train_len4096
+  rows    : 16,000  x 4097 ids/row (4096 usable)
+  tokens  : 0.066B
+budget    : 2,000 steps x 4 seq = 8,000 rows = 0.033B tokens
+coverage  : 2.00x the budget (+8,000 rows, +2,000 steps)
+
+OK: pack covers the budget with margin.
+data/pg19fw50_babi_train_len4096: 16000 rows, bAbI prompt in 291/300 of the first 300 row tails
+sample tail:  apple?
+Answer: office
+
+Example:
+Mary got the football. Mary travelled to the kitchen.
+Question: Where is the football?
+Answer: kitchen
+
+Question: Where is the milk?
+Answer: kitchen
+data/pg19fw50_babifar_train_len4096: 16000 rows, bAbI prompt in 294/300 of the first 300 row tails
+sample tail:  apple?
+Answer: office
+
+Example:
+Mary got the football. Mary travelled to the kitchen.
+Question: Where is the football?
+Answer: kitchen
+
+Question: Where is the apple?
+Answer: bathroom
+exists, skipping: data/pg19fw50_babimix_train_len4096
+pack      : data/pg19fw50_babimix_train_len4096
+  rows    : 16,000  x 4097 ids/row (4096 usable)
+  tokens  : 0.066B
+budget    : 2,000 steps x 4 seq = 8,000 rows = 0.033B tokens
+coverage  : 2.00x the budget (+8,000 rows, +2,000 steps)
+
+OK: pack covers the budget with margin.
+data/pg19fw50_babifar_train_len4096: 2000 stories of 1 row(s) read, replay ok 1.000
+  tasks   None 0.019  qa1 0.481  qa2 0.500
+  far     0.491   (every fact >= 5 chunks back)
+  stale   0.9417879417879418   (qa1 rows with an earlier move elsewhere)
+  support distance d0 241  d1 260  d2 203  d3 135  d4 78  d5 681  d6 282  d7 82
+  PACK CHECK PASSED
+data/pg19fw50_babimix_train_len4096: 2000 stories of 1 row(s) read, replay ok 1.000
+  tasks   None 0.019  qa1 0.162  qa10 0.156  qa2 0.172  qa4 0.169  qa6 0.167  qa9 0.155
+  far     0.491   (every fact >= 5 chunks back)
+  stale   0.9598765432098766   (qa1 rows with an earlier move elsewhere)
+  support distance d0 209  d1 259  d2 185  d3 128  d4 85  d5 610  d6 315  d7 171
+  PACK CHECK PASSED
+exists, skipping: data/pg19fw50_babispan4_train_len4096
+pack      : data/pg19fw50_babispan4_train_len4096
+  rows    : 16,000  x 4097 ids/row (4096 usable)
+  tokens  : 0.066B
+budget    : 2,000 steps x 4 seq = 8,000 rows = 0.033B tokens
+coverage  : 2.00x the budget (+8,000 rows, +2,000 steps)
+
+OK: pack covers the budget with margin.
+data/pg19fw50_babispan4_train_len4096: 2000 stories of 4 row(s) read, replay ok 1.000
+  tasks   None 0.075  qa1 0.458  qa2 0.467
+  far     0.319   (every fact >= 5 chunks back)
+  stale   0.9377729257641921   (qa1 rows with an earlier move elsewhere)
+  support distance d0 114  d1 165  d2 158  d3 144  d4 117  d5 123  d6 99  d7 107  d8 110  d9 61  d10 66  d11 72  d12 73  d13 68  d14 45  d15 40  d16 33  d17 44  d18 29  d19 36  d20 24  d21 24  d22 19  d23 13  d24 22  d25 11  d26 8  d27 7  d28 13  d29 4  d30 1
+  PACK CHECK PASSED
+packs ready.
+---------------------------------------
+Begin Slurm Epilog: Dec-21-2026 16:30:23
+Job ID:        17456000
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_prep
+Resources:     cpu=8,mem=64G,node=1
+Rsrc Used:     cput=01:36:00,vmem=0,walltime=00:12:00,mem=1537896K,energy_used=0
+Partition:     cpu-small
+QOS:           inferno
+Nodes:         atl1-1-02-005-6-2
+---------------------------------------

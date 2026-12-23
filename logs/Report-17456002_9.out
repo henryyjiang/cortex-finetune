@@ -1,0 +1,176 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-21-2026 16:18:13
+Job ID:    17456002
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_limbs
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+MASTER_PORT=44169
+pack      : data/pg19fw50_babispan4_train_len4096
+  rows    : 16,000  x 4097 ids/row (4096 usable)
+  tokens  : 0.066B
+budget    : 2,000 steps x 4 seq = 8,000 rows = 0.033B tokens
+coverage  : 2.00x the budget (+8,000 rows, +2,000 steps)
+
+OK: pack covers the budget with margin.
+data/pg19fw50_babispan4_train_len4096: 2000 stories of 4 row(s) read, replay ok 1.000
+  tasks   None 0.075  qa1 0.458  qa2 0.467
+  far     0.319   (every fact >= 5 chunks back)
+  stale   0.9377729257641921   (qa1 rows with an earlier move elsewhere)
+  support distance d0 114  d1 165  d2 158  d3 144  d4 117  d5 123  d6 99  d7 107  d8 110  d9 61  d10 66  d11 72  d12 73  d13 68  d14 45  d15 40  d16 33  d17 44  d18 29  d19 36  d20 24  d21 24  d22 19  d23 13  d24 22  d25 11  d26 8  d27 7  d28 13  d29 4  d30 1
+  PACK CHECK PASSED
+=== POST-MORTEM LIMB | limb=babi | run=cortex-pm/pm-babi-spankeep ===
+    branch:   cortex-pm/pm-babi-fb/checkpoint_48558  (step 48558 -> stop 50558, schedule horizon 50559, FRESH scheduler)
+    data:     data/pg19fw50_babispan4_train_len4096   (READ THIS LINE -- the only proof the pack arrived)
+    batch:    4 rows x micro 1  -> 32768000 tokens
+    lr:       x0.1 of the 5B peaks -> lr 5e-06 muon 0.0001 memory 5e-05 (constant after 96 warmup steps)
+    seed:     75   znorm_target: 78.9
+    limb:     --cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.prefix_memory gated_v2 --cortex.v2_pairing independent --cortex.e_store_norm_target 82 --cortex.warm_p 0.75 --cortex.warm_max_chunks 56 --cortex.v2_age_prior 0.25 --cortex.v2_keep_policy true --cortex.v2_keep_lr 5e-4 --cortex.v2_keep_only true --cortex.warm_story_rows 4 --cortex.answer_weight 30 --cortex.carry_grad_chunks 8
+    chain:    --branch_path cortex-pm/pm-babi-fb/checkpoint_48558 --ignore_past_scheduler true   saves every 24779 (-1 = only at the end)
+NVIDIA H200, 143771 MiB
+    commit:   82fcdba
+[W1221 16:21:04.650488509 CUDAAllocatorConfig.h:28] Warning: expandable_segments not supported on this platform (function operator())
+Mon Dec 21 16:21:02: Time to load libraries: 6.44 seconds.
+--------------------------------------------------------------------
+------------------ Launching run pm-babi-spankeep------------------
+--------------------------------------------------------------------
+--------------------------------------------------------------------
+Platform: linux, Python: 3.11.15, PyTorch: 2.5.1+cu121
+CPU threads: 8, GPUs: 1 on atl1-1-02-014-9-0.pace.gatech.edu.
+GPU : NVIDIA H200. CUDA: 12.1.
+[cortex] memory ON: K=0 K_iter=0 ccot_direct=False accum_ccot=False (vecs=16/max=128) gated_accum=False prefix_memory=gated_v2 gate(K=64,route=ring,norm=tanh,init=zero,fill=grow) v2(independent) latent(Z on, rule=absolute,band=1..9,renorm=none,read=embeds,EMBEDS(J4: Z as its own input_embeds columns),enc=staggered_state,znorm=78.9) prefix_pos=tail prefix_eos_reset=False cross_chunks=8 carry_grad_chunks=8 random_segments=False lora_rank=0
+[cortex] Z channel ON.  latent_depth_rule='absolute' is P0.7's question (evals/diag_depth_band.py): P0.1 measured the band at a SINGLE T and cannot say whether 'informative' tracks the absolute step or the fraction of the loop.  If P0.7 has not reported, this run is asserting an answer it does not have -- record which, in this run's sbatch header.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:03<00:03,  3.92s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:05<00:00,  2.34s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:05<00:00,  2.57s/it]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.keep_net.blocks.0.down.bias', 'cortex.prefix.keep_net.blocks.0.down.weight', 'cortex.prefix.keep_net.blocks.0.n1.bias', 'cortex.prefix.keep_net.blocks.0.n1.weight', 'cortex.prefix.keep_net.blocks.0.n2.bias', 'cortex.prefix.keep_net.blocks.0.n2.weight', 'cortex.prefix.keep_net.blocks.0.out.bias', 'cortex.prefix.keep_net.blocks.0.out.weight', 'cortex.prefix.keep_net.blocks.0.qkv.bias', 'cortex.prefix.keep_net.blocks.0.qkv.weight', 'cortex.prefix.keep_net.blocks.0.up.bias', 'cortex.prefix.keep_net.blocks.0.up.weight', 'cortex.prefix.keep_net.blocks.1.down.bias', 'cortex.prefix.keep_net.blocks.1.down.weight', 'cortex.prefix.keep_net.blocks.1.n1.bias', 'cortex.prefix.keep_net.blocks.1.n1.weight', 'cortex.prefix.keep_net.blocks.1.n2.bias', 'cortex.prefix.keep_net.blocks.1.n2.weight', 'cortex.prefix.keep_net.blocks.1.out.bias', 'cortex.prefix.keep_net.blocks.1.out.weight', 'cortex.prefix.keep_net.blocks.1.qkv.bias', 'cortex.prefix.keep_net.blocks.1.qkv.weight', 'cortex.prefix.keep_net.blocks.1.up.bias', 'cortex.prefix.keep_net.blocks.1.up.weight', 'cortex.prefix.keep_net.head.bias', 'cortex.prefix.keep_net.head.weight', 'cortex.prefix.keep_net.inp.bias', 'cortex.prefix.keep_net.inp.weight', 'cortex.prefix.keep_net.norm.bias', 'cortex.prefix.keep_net.norm.weight', 'cortex.prefix.keep_net.start', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+wandb: [wandb.login()] Loaded credentials for https://api.wandb.ai from /storage/home/hcoda1/3/hjiang420/.netrc.
+wandb: Currently logged in as: henryyjiang42 (henryyjiang42-georgia-institute-of-technology) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Tracking run with wandb version 0.28.0
+wandb: Run data is saved locally in cortex-pm/wandb/run-20261221_162111-6msidty5
+wandb: Run `wandb offline` to turn off syncing.
+wandb: Syncing run pm-babi-spankeep
+wandb: ⭐️ View project at https://wandb.ai/henryyjiang42-georgia-institute-of-technology/cortex-pm
+wandb: 🚀 View run at https://wandb.ai/henryyjiang42-georgia-institute-of-technology/cortex-pm/runs/6msidty5
+/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py:1088: FutureWarning: You are using `torch.load` with `weights_only=False` (the current default value), which uses the default pickle module implicitly. It is possible to construct malicious pickle data which will execute arbitrary code during unpickling (See https://github.com/pytorch/pytorch/blob/main/SECURITY.md#untrusted-models for more details). In a future release, the default value for `weights_only` will be flipped to `True`. This limits the functions that could be executed during unpickling. Arbitrary objects will no longer be allowed to be loaded via this mode unless they are explicitly allowlisted by the user via `torch.serialization.add_safe_globals`. We recommend you start setting `weights_only=True` for any use case where you don't have full control of the loaded file. Please open an issue on GitHub for any issues related to this experimental feature.
+  ckpt = torch.load(f"{path}/chkpt.pt", map_location=device)
+[cortex] reset 22 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[cortex] v2_keep_only: training 31 keep net params, everything else frozen
+[branch] loaded weights from cortex-pm/pm-babi-fb/checkpoint_48558; 31 new memory params start fresh: ['cortex.prefix.keep_net.start', 'cortex.prefix.keep_net.inp.weight', 'cortex.prefix.keep_net.inp.bias', 'cortex.prefix.keep_net.blocks.0.n1.weight', 'cortex.prefix.keep_net.blocks.0.n1.bias', 'cortex.prefix.keep_net.blocks.0.n2.weight', 'cortex.prefix.keep_net.blocks.0.n2.bias', 'cortex.prefix.keep_net.blocks.0.qkv.weight', 'cortex.prefix.keep_net.blocks.0.qkv.bias', 'cortex.prefix.keep_net.blocks.0.out.weight', 'cortex.prefix.keep_net.blocks.0.out.bias', 'cortex.prefix.keep_net.blocks.0.up.weight', 'cortex.prefix.keep_net.blocks.0.up.bias', 'cortex.prefix.keep_net.blocks.0.down.weight', 'cortex.prefix.keep_net.blocks.0.down.bias', 'cortex.prefix.keep_net.blocks.1.n1.weight', 'cortex.prefix.keep_net.blocks.1.n1.bias', 'cortex.prefix.keep_net.blocks.1.n2.weight', 'cortex.prefix.keep_net.blocks.1.n2.bias', 'cortex.prefix.keep_net.blocks.1.qkv.weight', 'cortex.prefix.keep_net.blocks.1.qkv.bias', 'cortex.prefix.keep_net.blocks.1.out.weight', 'cortex.prefix.keep_net.blocks.1.out.bias', 'cortex.prefix.keep_net.blocks.1.up.weight', 'cortex.prefix.keep_net.blocks.1.up.bias', 'cortex.prefix.keep_net.blocks.1.down.weight', 'cortex.prefix.keep_net.blocks.1.down.bias', 'cortex.prefix.keep_net.norm.weight', 'cortex.prefix.keep_net.norm.bias', 'cortex.prefix.keep_net.head.weight', 'cortex.prefix.keep_net.head.bias']
+[branch] optimizer state NOT restored (param set changed); LR schedule, recurrence ramp and step counter continue
+Branched from cortex-pm/pm-babi-fb/checkpoint_48558
+[cortex] window_backward: one backward per 8-chunk carry window (1 per row), so the peak holds 8 of 8 chunks' activations.  Same gradient as one backward per row, to fp summation order.
+GPU: cuda:0 | Step:    4 | Updates: 48559 | Time/step: 1.0607 | Tok/sec=  3861.61 | Loss: 2.5274 / log-ppl: 12.5213 | Grad-Norm 0.2107 | ClipCoef 1.0000 | Peak-Mem 85.74GiB
+[timeout-save] walltime deadline resolved: 21393s from now
+GPU: cuda:0 | Step:    8 | Updates: 48560 | Time/step: 0.8528 | Tok/sec=  4802.82 | Loss: 2.3592 / log-ppl: 10.5829 | Grad-Norm 0.2098 | ClipCoef 1.0000 | Peak-Mem 92.63GiB
+GPU: cuda:0 | Step:   12 | Updates: 48561 | Time/step: 0.5022 | Tok/sec=  8155.78 | Loss: 2.5541 / log-ppl: 12.8595 | Grad-Norm 0.1168 | ClipCoef 1.0000 | Peak-Mem 89.77GiB
+GPU: cuda:0 | Step:   16 | Updates: 48562 | Time/step: 0.7643 | Tok/sec=  5359.45 | Loss: 1.9787 / log-ppl: 7.2334 | Grad-Norm 0.2607 | ClipCoef 1.0000 | Peak-Mem 92.61GiB
+GPU: cuda:0 | Step:   20 | Updates: 48563 | Time/step: 0.6771 | Tok/sec=  6049.31 | Loss: 2.3883 / log-ppl: 10.8951 | Grad-Norm 0.0621 | ClipCoef 1.0000 | Peak-Mem 92.63GiB
+GPU: cuda:0 | Step:   24 | Updates: 48564 | Time/step: 0.7130 | Tok/sec=  5744.46 | Loss: 2.4855 / log-ppl: 12.0069 | Grad-Norm 1.9439 | ClipCoef 0.5144 | Peak-Mem 92.25GiB
+GPU: cuda:0 | Step:   28 | Updates: 48565 | Time/step: 0.8038 | Tok/sec=  5095.93 | Loss: 2.1989 / log-ppl: 9.0152 | Grad-Norm 0.1609 | ClipCoef 1.0000 | Peak-Mem 92.65GiB
+GPU: cuda:0 | Step:   32 | Updates: 48566 | Time/step: 0.7449 | Tok/sec=  5498.40 | Loss: 2.4759 / log-ppl: 11.8925 | Grad-Norm 0.0916 | ClipCoef 1.0000 | Peak-Mem 84.13GiB
+GPU: cuda:0 | Step:   36 | Updates: 48567 | Time/step: 0.7481 | Tok/sec=  5474.97 | Loss: 2.4283 / log-ppl: 11.3394 | Grad-Norm 0.0913 | ClipCoef 1.0000 | Peak-Mem 92.26GiB
+GPU: cuda:0 | Step:   40 | Updates: 48568 | Time/step: 0.6427 | Tok/sec=  6373.08 | Loss: 2.2713 / log-ppl: 9.6922 | Grad-Norm 0.2924 | ClipCoef 1.0000 | Peak-Mem 76.03GiB
+GPU: cuda:0 | Step:   44 | Updates: 48569 | Time/step: 0.7921 | Tok/sec=  5171.03 | Loss: 2.3780 / log-ppl: 10.7831 | Grad-Norm 0.1375 | ClipCoef 1.0000 | Peak-Mem 92.63GiB
+GPU: cuda:0 | Step:   48 | Updates: 48570 | Time/step: 0.6352 | Tok/sec=  6447.98 | Loss: 3.2385 / log-ppl: 25.4946 | Grad-Norm 0.3106 | ClipCoef 1.0000 | Peak-Mem 92.24GiB
+GPU: cuda:0 | Step:   52 | Updates: 48571 | Time/step: 0.8913 | Tok/sec=  4595.34 | Loss: 2.2577 / log-ppl: 9.5607 | Grad-Norm 0.0879 | ClipCoef 1.0000 | Peak-Mem 92.33GiB
+GPU: cuda:0 | Step:   56 | Updates: 48572 | Time/step: 0.7114 | Tok/sec=  5757.37 | Loss: 2.5105 / log-ppl: 12.3113 | Grad-Norm 0.4951 | ClipCoef 1.0000 | Peak-Mem 92.23GiB
+--------------------------------------------------------------------
+Run finished with errors.
+---------Total time: 0:01:21.621592 ---------
+-----------------Shutdown complete.--------------------------
+Traceback (most recent call last):
+  File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 3021, in <module>
+    guarded_main()
+  File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 3009, in guarded_main
+    run_name = main()
+               ^^^^^^
+  File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 2983, in main
+    state = train(state, device, cfg, data_start_step, optimizer_step, total_tokens, total_tokens_with_loss, elapsed_time)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 2683, in train
+    loss, log_ppl, num_steps_no_grad, num_steps_with_grad = fwd_bwd_func(model, input_ids, labels)
+                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 2635, in cortex_fwd_bwd
+    (part / accumulation_steps).backward()
+  File "/storage/home/hcoda1/3/hjiang420/.conda/envs/cortex-retro/lib/python3.11/site-packages/torch/_tensor.py", line 581, in backward
+    torch.autograd.backward(
+  File "/storage/home/hcoda1/3/hjiang420/.conda/envs/cortex-retro/lib/python3.11/site-packages/torch/autograd/__init__.py", line 347, in backward
+    _engine_run_backward(
+  File "/storage/home/hcoda1/3/hjiang420/.conda/envs/cortex-retro/lib/python3.11/site-packages/torch/autograd/graph.py", line 825, in _engine_run_backward
+    return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: element 0 of tensors does not require grad and does not have a grad_fn
+[rank0]: Traceback (most recent call last):
+[rank0]:   File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 3021, in <module>
+[rank0]:     guarded_main()
+[rank0]:   File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 3009, in guarded_main
+[rank0]:     run_name = main()
+[rank0]:                ^^^^^^
+[rank0]:   File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 2983, in main
+[rank0]:     state = train(state, device, cfg, data_start_step, optimizer_step, total_tokens, total_tokens_with_loss, elapsed_time)
+[rank0]:             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 2683, in train
+[rank0]:     loss, log_ppl, num_steps_no_grad, num_steps_with_grad = fwd_bwd_func(model, input_ids, labels)
+[rank0]:                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]:   File "/storage/home/hcoda1/3/hjiang420/cortex-finetune/train.py", line 2635, in cortex_fwd_bwd
+[rank0]:     (part / accumulation_steps).backward()
+[rank0]:   File "/storage/home/hcoda1/3/hjiang420/.conda/envs/cortex-retro/lib/python3.11/site-packages/torch/_tensor.py", line 581, in backward
+[rank0]:     torch.autograd.backward(
+[rank0]:   File "/storage/home/hcoda1/3/hjiang420/.conda/envs/cortex-retro/lib/python3.11/site-packages/torch/autograd/__init__.py", line 347, in backward
+[rank0]:     _engine_run_backward(
+[rank0]:   File "/storage/home/hcoda1/3/hjiang420/.conda/envs/cortex-retro/lib/python3.11/site-packages/torch/autograd/graph.py", line 825, in _engine_run_backward
+[rank0]:     return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+[rank0]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[rank0]: RuntimeError: element 0 of tensors does not require grad and does not have a grad_fn
+[1;34mwandb[0m: 
+[1;34mwandb[0m: 🚀 View run [33mpm-babi-spankeep[0m at: [34mhttps://wandb.ai/henryyjiang42-georgia-institute-of-technology/cortex-pm/runs/6msidty5[0m
+
+=== limb babi finished rc=1 ===
+    *** NO chkpt.pt at checkpoint_50558 -- round 2 cannot load this limb
+FAIL: no cortex-pm/pm-babi-spankeep/cortex_diag.jsonl
+---------------------------------------
+Begin Slurm Epilog: Dec-21-2026 16:22:20
+Job ID:        17456002
+Array Job ID:  17456002_9
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_limbs
+Resources:     cpu=8,gres/gpu:h200=1,mem=128G,node=1
+Rsrc Used:     cput=00:33:20,vmem=0,walltime=00:04:10,mem=16102824K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-02-014-9-0
+---------------------------------------

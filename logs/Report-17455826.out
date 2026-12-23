@@ -1,0 +1,25 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-21-2026 16:12:59
+Job ID:    17455826
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_prep
+Partition: cpu-small
+QOS:       inferno
+---------------------------------------
+limb out dir: cortex-pm -> /storage/home/hcoda1/3/hjiang420/scratch/cortex-pm
+exists, skipping: data/pg19fw50_recall_train_len4096
+exists, skipping: data/pg19_val_recall_len4096
+[2026-12-21T16:13:04.839] error: *** JOB 17455826 ON atl1-1-02-006-14-2 CANCELLED AT 2026-12-21T16:13:04 DUE to SIGNAL Terminated ***
+---------------------------------------
+Begin Slurm Epilog: Dec-21-2026 16:13:07
+Job ID:        17455826
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_prep
+Resources:     cpu=8,mem=64G,node=1
+Rsrc Used:     cput=00:01:12,vmem=0,walltime=00:00:09,mem=107632K,energy_used=0
+Partition:     cpu-small
+QOS:           inferno
+Nodes:         atl1-1-02-006-14-2
+---------------------------------------
