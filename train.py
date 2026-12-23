@@ -2572,7 +2572,8 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                                     # its activations go before the next window
                                     # is built.
                                     part = torch.stack(window).sum()
-                                    (part / accumulation_steps).backward()
+                                    if part.requires_grad:   # keep_only: no contested swap reached this window -> no grad path
+                                        (part / accumulation_steps).backward()
                                     total = part.detach() if total is None else total + part.detach()
                                     window = []
                                 # gated/overwritten state (rows not separable):
@@ -2632,7 +2633,8 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                             cortex_diag_state["carry"] = m_cross.detach()
                         if window:
                             part = torch.stack(window).sum()
-                            (part / accumulation_steps).backward()
+                            if part.requires_grad:   # keep_only: see the window backward above
+                                (part / accumulation_steps).backward()
                             total = part.detach() if total is None else total + part.detach()
                         if total is None:
                             # every chunk fully masked -- same guard as below
@@ -2658,7 +2660,8 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                     total = reduce_chunk_losses(
                         chunk_losses, chunk_tokens,
                         mode=cfg.cortex["chunk_loss_reduction"])
-                    (total / accumulation_steps).backward()
+                    if total.requires_grad:   # keep_only: see the window backward above
+                        (total / accumulation_steps).backward()
                     total = total.detach() - kl_off         # log the CE (0.0 without distill)
                     return total.detach(), total.detach().exp(), n_ng, n_wg
 

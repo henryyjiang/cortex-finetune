@@ -101,6 +101,18 @@ def test_backprop_reaches_the_policy_through_a_carry():
     assert (buf.keep_net.start.grad != 0).all()                        # novelty's weight trains too
 
 
+def test_frozen_writes_reach_the_policy_only_once_the_buffer_is_full():
+    # keep_only crash 2026-12-21 (job 17456002): a cold window that never fills
+    # the buffer has no contested swap, so its loss has no grad; train.py now
+    # skips that backward instead of raising.
+    buf, g, s = _buf(), torch.Generator().manual_seed(5), None
+    for _ in range(K // W):                                            # fills, never contests
+        s = buf.merge(s, *_write(g))
+    assert not s.requires_grad
+    s = buf.merge(s, *_write(g))                                       # first contested write
+    assert s.requires_grad
+
+
 def test_untrained_it_keeps_what_the_novelty_rule_found():
     # 30 chunks whose slots barely move, except a few rows that do: all must outlive the rest
     g = torch.Generator().manual_seed(6)
