@@ -3,6 +3,7 @@
 let a question reach facts from earlier rows."""
 from __future__ import annotations
 
+import json
 import os
 import random
 import sys
@@ -155,6 +156,44 @@ def test_row_values_recover_additive_worth_and_sum_to_zero():
         mrv.deal(R + 1, K, 1, torch.Generator())
 
 
+def test_marginal_values_equal_row_values_on_dealt_hands():
+    R, g = 48, torch.Generator().manual_seed(1)
+    hands = mrv.deal(R, K, 6, g)
+    loss = torch.randn(*hands.shape[:2], dtype=torch.float64, generator=g)
+    assert torch.allclose(mrv.marginal_values(hands, loss, R), mrv.row_values(hands, loss, R))
+
+
+def test_around_hands_swap_every_other_row_in_once_and_see_redundancy():
+    R, held = 48, torch.arange(8, 8 + K)                 # 16 held, 32 others
+    hands = mrv.around_hands(held, R, K, 4, 3, torch.Generator().manual_seed(2))
+    assert hands.shape == (3, 8, K)
+    for rnd in hands:
+        ins = rnd[~torch.isin(rnd, held)]
+        assert sorted(ins.tolist()) == sorted(set(range(R)) - set(held.tolist()))   # each once
+        outs = torch.cat([held[~torch.isin(held, h)] for h in rnd])
+        assert torch.bincount(outs, minlength=R)[held].tolist() == [2] * K           # equally often
+    # row 3 duplicates held row 10; row 40 is useful and held nowhere.  Around this
+    # memory 3 is worth only what 10's swap-outs leave (1/4 of hands), 40 is worth 1
+    many = mrv.around_hands(held, R, K, 4, 200, torch.Generator().manual_seed(3))
+    has = lambda h, r: bool(torch.isin(h, torch.tensor(r)).any())  # noqa: E731
+    loss = torch.tensor([[2.0 - has(h, [3, 10]) - has(h, [40]) for h in rnd] for rnd in many])
+    v = mrv.marginal_values(many, loss, R, (held, torch.tensor(1.0)))
+    assert float(v[40]) == pytest.approx(1.0, abs=0.05)
+    assert float(v[3]) == pytest.approx(0.25, abs=0.08)
+    assert float(v[10]) == pytest.approx(0.875, abs=0.08)
+    with pytest.raises(ValueError, match="divide"):
+        mrv.around_hands(held, R, K, 5, 1, torch.Generator())
+
+
+def test_fit_replay_holds_what_the_buffer_held():
+    # around-own values are worth to the buffer's memory; the fit replays the policy
+    # offline from the recorded writes and must land on the same rows
+    buf, g = _buf(carries_latent=False), torch.Generator().manual_seed(6)
+    rows = torch.randn(2, 9 * W, D, generator=g)
+    with torch.no_grad():
+        assert torch.equal(fit.unroll(buf, rows)[0].sort(1).values, mrv.replay(buf, rows))
+
+
 def test_replay_names_the_rows_a_buffer_holds():
     rows = torch.randn(2, 10 * W, D)
     fifo = PrefixGatedBufferV2(D, n_vec=W, n_slots=K)
@@ -259,3 +298,44 @@ def test_keep_only_freezes_all_but_the_keep_net():
     assert n == len(free) > 0 and all(k.startswith("cortex.prefix.keep_net.") for k in free)
     with pytest.raises(ValueError, match="frozen"):
         cortex_graft.set_keep_only_trainable(torch.nn.Linear(2, 2))
+
+
+def _around_run(tmp_path, own_fn):
+    """A gated_v2 parent checkpoint + one around-own shard whose `own` comes from own_fn."""
+    torch.manual_seed(7)
+    run = tmp_path / "parent"
+    (run / "checkpoint_1").mkdir(parents=True)
+    parent = PrefixGatedBufferV2(D, n_vec=W, n_slots=K, carries_latent=False, pairing="independent")
+    torch.save({"model": {fit.PRE + k: v for k, v in parent.state_dict().items()}},
+               run / "checkpoint_1" / "chkpt.pt")
+    (run / "cortex_diag.jsonl").write_text('{"step": 1}\n')
+    n, chunks = 40, 9
+    rows = torch.randn(n, chunks * W, D)
+    vals = rows[..., 0].float().clamp(-2, 2).unsqueeze(1).repeat(1, 2, 1)   # learnable: worth = feature 0
+    vals[:, :, ::7] = float("nan")                                    # rows never swapped: no worth
+    (tmp_path / "rv").mkdir()
+    torch.save({"rows": rows.half(), "ans": vals, "text": vals.clone(), "own": own_fn(rows),
+                "dist": torch.randint(0, chunks, (n,)), "tasks": ["qa1"] * n,
+                "geometry": {"W": W, "K": K, "D": D, "chunks": chunks},
+                "checkpoint": str(run / "checkpoint_1"), "args": {"around_own": True}},
+               tmp_path / "rv" / "shard_000000.pt")
+    return ["--values", str(tmp_path / "rv"), "--run", str(run), "--step", "1",
+            "--out_run", str(tmp_path / "fit"), "--epochs", "4", "--batch", "8", "--text_weight", "0",
+            "--lr", "1e-2"]
+
+
+def test_fit_on_around_values_starts_where_they_were_measured(tmp_path):
+    with torch.no_grad():
+        argv = _around_run(tmp_path, lambda r: mrv.replay(_buf(carries_latent=False), r.half().float()))
+    assert fit.main(argv) == 0
+    rep = json.loads((tmp_path / "fit" / "keep_fit.json").read_text())
+    assert rep["around_own"] is True and rep["text_weight"] == 0 and rep["epoch"] > 0
+    assert rep["held_out"] == 3                                       # 6 held out: 3 choose, 3 report
+    assert '"v2_keep_policy": 1' in (tmp_path / "fit" / "cortex_diag.jsonl").read_text()
+
+
+def test_fit_refuses_around_values_from_another_memory(tmp_path):
+    R = 9 * W
+    argv = _around_run(tmp_path, lambda r: torch.arange(R - K, R).expand(len(r), -1))   # FIFO, not the policy
+    with pytest.raises(SystemExit, match="not the one the values were measured around"):
+        fit.main(argv)

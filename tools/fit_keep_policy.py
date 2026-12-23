@@ -9,6 +9,12 @@ measured later value of what it holds (keep_policy.retained_value_loss).  It
 starts from the rows' novelty; nothing tells it a row's age or slot, or which rows
 hold a fact.
 
+Values from measure_row_value.py --around_own (option 2b) are each row's worth
+to the memory that policy held, so the fit must start from that same policy:
+--run is the checkpoint the values were measured on, and the replay of its
+policy has to hold the rows the buffer held (checked).  The epoch is chosen on
+half the held-out stories and reported on the other half.
+
 Held-out stories compare it with the checkpoint's own buffer, pure FIFO and the
 novelty rule, in measured nats better than 64 random rows (0 by design).
 
@@ -68,6 +74,9 @@ def load(values: Path) -> dict:
         raise SystemExit(f"shards measured on different checkpoints: {sorted(ck)}")
     out = {k: torch.cat([b[k] for b in blobs]) for k in ("rows", "ans", "text", "own", "dist")}
     out["geometry"], out["checkpoint"] = blobs[0]["geometry"], ck.pop()
+    out["around"] = bool(blobs[0].get("args", {}).get("around_own"))
+    for k in ("ans", "text"):                     # a row never swapped in or out: no measured worth
+        out[k] = out[k].nan_to_num(0.0)
     return out
 
 
@@ -131,14 +140,26 @@ def main(argv=None) -> int:
     perm = torch.randperm(n)
     cut = max(1, int(n * a.holdout))
     val, trn = perm[:cut], perm[cut:]
+    sel, val = val[:cut // 2], val[cut // 2:]          # epoch chosen on sel, reported on val
+    cut = len(val)
+    if not len(sel):
+        raise SystemExit(f"{n} stories leave no held-out stories to choose the epoch on")
     if len(trn) < a.batch:
         raise SystemExit(f"{n} stories leave {len(trn)} to train on; --batch is {a.batch}")
     value = (d["ans"] + a.text_weight * d["text"]).mean(1)                 # both halves
     held = {k: d[k][val] for k in ("ans", "text", "dist")} | {"geometry": g}
 
-    def choose():
+    def choose(split):
         with torch.no_grad():
-            return torch.cat([unroll(buf, d["rows"][i].to(dev))[0].cpu() for i in val.split(a.batch)])
+            return torch.cat([unroll(buf, d["rows"][i].to(dev))[0].cpu() for i in split.split(a.batch)])
+
+    if d["around"]:
+        # the values describe the buffer's own memory: the policy fitted to them must start there
+        mine = choose(val)
+        same = float((mine.unsqueeze(-1) == d["own"][val].unsqueeze(1)).any(-1).float().mean())
+        print(f"replayed start holds {same:.3f} of the rows the buffer held (around-own values)")
+        if same < 0.9:
+            raise SystemExit("the replayed policy is not the one the values were measured around")
 
     opt = torch.optim.AdamW(learn.values(), lr=a.lr, weight_decay=0.01)
     best, best_state = None, None
@@ -151,18 +172,25 @@ def main(argv=None) -> int:
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(learn.values(), 1.0)
                 opt.step()
-        ids = choose()
-        got = float(value[val].gather(1, ids).sum(1).mean())
-        print(f"epoch {ep:>3}  held-out value kept {got:+.4f} nats", flush=True)
+        got = float(value[sel].gather(1, choose(sel)).sum(1).mean())
+        print(f"epoch {ep:>3}  value kept on the choosing half {got:+.4f} nats", flush=True)
         if ep == 0:
-            start = ids
+            start = choose(val)
         if best is None or got > best:
-            best, best_ep, best_ids = got, ep, ids
+            best, best_ep = got, ep
             best_state = {k: v.detach().cpu().clone() for k, v in learn.items()}
+    with torch.no_grad():
+        for k, v in learn.items():
+            v.copy_(best_state[k].to(v.device))
+    best_ids = choose(val)
+    best = float(value[val].gather(1, best_ids).sum(1).mean())           # on stories it never chose by
 
-    rep = {"epoch": best_ep, "value": best, "stories": n, "held_out": cut, "text_weight": a.text_weight}
+    rep = {"epoch": best_ep, "value": best, "around_own": d["around"], "stories": n, "held_out": cut, "text_weight": a.text_weight}
     print(f"\nheld-out stories ({cut}), nats better than 64 random rows; in brackets, rows held of the "
           "chunk with the needed fact")
+    if d["around"]:
+        print("  (around-own values: first-order worth to the memory `own` held; the further a set is "
+              "from `own`, the less these sums mean -- the next round's measurement scores it for real)")
     print(f"  {'memory':<10}{'text':>7}  " + "".join(
         f"{f'answer {lo}-' + (str(hi) if hi < 10 ** 6 else ''):>16}" for lo, hi in BINS
         if bool(((held['dist'] >= lo) & (held['dist'] <= hi)).any())))

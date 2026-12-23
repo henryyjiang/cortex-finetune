@@ -556,19 +556,47 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     #   sbatch --array=11 -t 10:00:00 --export=ALL,ROWVALUE=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     #   then read the fitted policy in the model, against keeprules/ and novel/:
     #   sbatch --array=11 -t 6:00:00 --export=ALL,FAR=1,RUN_SUFFIX=-fit,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    # AROUND=1 (2026-12-22, option 2b): the same, but each row is valued around the
+    # memory the keep policy really held (measure_row_value.py --around_own), so a
+    # duplicate or a conflicting row shows; answer value only (TEXT_WEIGHT 0); the
+    # epoch is chosen on stories the report does not use.  Round 1 measures the
+    # untrained start on pm-babi-fb; round 2 measures round 1's fit, and its
+    # row_value_ceiling_around.json `own` column is that fit scored by real forwards.
+    #   sbatch --array=11 -t 12:00:00 --export=ALL,ROWVALUE=1,AROUND=1,RUN_SUFFIX=-fb,FIT_OUT=pm-babi-fit2b1,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   sbatch --array=11 -t 12:00:00 --export=ALL,ROWVALUE=1,AROUND=1,RUN_SUFFIX=-fit2b1,FIT_OUT=pm-babi-fit2b2,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   then FAR=1 with RUN_SUFFIX=-fit2b2, against keep_start/, novel/ and -fit
     if [ "${ROWVALUE:-}" = "1" ]; then
-        { [ "$LIMB" = "babi" ] && [ "${RUN_SUFFIX:-}" = "-fb" ]; } || {
-            echo "ROWVALUE=1 measures pm-babi-fb (--array=11, RUN_SUFFIX=-fb)"; exit 1; }
-        RV="cortex-pm/$LIMB_RUN/row_value"
-        step "measured row value (${STORIES:-2400} stories of 24 chunks, T $T)"
-        python evals/measure_row_value.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+        if [ "${AROUND:-}" = "1" ]; then
+            [ "$LIMB" = "babi" ] || { echo "AROUND=1 is for the babi limb (--array=11)"; exit 1; }
+            [ -n "${FIT_OUT:-}" ] || { echo "AROUND=1 needs FIT_OUT= (the run the fitted policy goes to)"; exit 1; }
+            [ "pm-babi${FIT_OUT#pm-babi}" = "$FIT_OUT" ] && [ "$FIT_OUT" != "$LIMB_RUN" ] || {
+                echo "FIT_OUT=$FIT_OUT: a new pm-babi-* run, not the measured one"; exit 1; }
+            [ -e "cortex-pm/$FIT_OUT/checkpoint_$STOP/chkpt.pt" ] && {
+                echo "cortex-pm/$FIT_OUT/checkpoint_$STOP is already written: pick another FIT_OUT"; exit 1; }
+            RV="cortex-pm/$LIMB_RUN/row_value_around"
+            MARGS="--set v2_keep_policy=true --around_own --rounds 2"
+            OUT_RUN="cortex-pm/$FIT_OUT"
+            TW=${TEXT_WEIGHT:-0}
+            TAG=_around
+        else
+            { [ "$LIMB" = "babi" ] && [ "${RUN_SUFFIX:-}" = "-fb" ]; } || {
+                echo "ROWVALUE=1 measures pm-babi-fb (--array=11, RUN_SUFFIX=-fb)"; exit 1; }
+            RV="cortex-pm/$LIMB_RUN/row_value"
+            MARGS=""
+            OUT_RUN=cortex-pm/pm-babi-fit
+            TW=${TEXT_WEIGHT:-0.03}
+            TAG=""
+        fi
+        step "measured row value (${STORIES:-2400} stories of 24 chunks, T $T${TAG:+, around the policy memory})"
+        python evals/measure_row_value.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS $MARGS \
             --data data/pg19_fw50_olmo_len4096 --start_row 48000 --stories "${STORIES:-2400}" \
             --T "$T" --out_dir "$RV" || exit 1
-        cp "$RV/ceiling.json" "$RES/row_value_ceiling.json"
-        step "fit the keep policy"
+        cp "$RV/ceiling.json" "$RES/row_value_ceiling$TAG.json"
+        step "fit the keep policy (text weight $TW)"
         python tools/fit_keep_policy.py --values "$RV" --run "cortex-pm/$LIMB_RUN" --step "$STOP" \
-            --out_run cortex-pm/pm-babi-fit --text_weight "${TEXT_WEIGHT:-0.03}" || exit 1
-        cp cortex-pm/pm-babi-fit/keep_fit.json "$RES/keep_fit.json"
+            --out_run "$OUT_RUN" --text_weight "$TW" || exit 1
+        mkdir -p "eval_results/pm/limbs/${OUT_RUN#cortex-pm/}"
+        cp "$OUT_RUN/keep_fit.json" "eval_results/pm/limbs/${OUT_RUN#cortex-pm/}/keep_fit.json"
         echo "=== pm_read $LIMB (ROWVALUE) finished ($(date +%H:%M:%S)) -> $RES ==="
         exit 0
     fi

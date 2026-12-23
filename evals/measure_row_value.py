@@ -28,6 +28,14 @@ highest measured value are NOT a ceiling: on 96 stories they beat random by 0.72
 nats while holding the needed chunk's rows at chance (3.2 of 16, 2.7 expected),
 because rows chosen knowing the answer are mostly rows that happen to push it.
 
+--around_own (option 2b, 2026-12-22): the hands are the memory this buffer
+really held (run it with --set v2_keep_policy=true: `own` IS the policy's
+memory) with `--swap` rows swapped at a time, every row it did not hold swapped
+in once a round against held rows swapped out equally often.  A row's value is
+then its worth to THAT memory: a duplicate of a held row is worth ~0 and a
+row that conflicts with one is worth less than 0, which random hands average
+away.  Its own hand counts once in each half.
+
 Shards land in --out_dir/shard_*.pt; finished ones are skipped, so a job that
 hits its wall is simply submitted again.  Then tools/fit_keep_policy.py.
 """
@@ -71,6 +79,43 @@ def row_values(hands: torch.Tensor, loss: torch.Tensor, R: int) -> torch.Tensor:
     v = torch.zeros(P, R, dtype=loss.dtype)
     v.scatter_(1, hands.reshape(P, -1), gain[..., None].expand(P, H, K).reshape(P, -1))
     return v.mean(0)
+
+
+def around_hands(held: torch.Tensor, R: int, K: int, swap: int, rounds: int,
+                 gen: torch.Generator) -> torch.Tensor:
+    """[rounds, (R - K) // swap, K] row ids, each hand in write order: the held
+    rows with `swap` of them out and `swap` others in.  Each round every row not
+    held goes in exactly once and every held row comes out equally often."""
+    if (R - K) % swap or K % swap:
+        raise ValueError(f"--swap {swap} must divide both {R - K} and {K}")
+    held = held.cpu()
+    mask = torch.ones(R, dtype=torch.bool)
+    mask[held] = False
+    others, H = torch.arange(R)[mask], (R - K) // swap
+    out = []
+    for _ in range(rounds):
+        ins = others[torch.randperm(R - K, generator=gen)].view(H, swap)
+        outs = torch.cat([torch.randperm(K, generator=gen)
+                          for _ in range(-(-H * swap // K))])[:H * swap].view(H, swap)
+        for h in range(H):
+            stay = torch.ones(K, dtype=torch.bool)
+            stay[outs[h]] = False
+            out.append(torch.cat([held[stay], ins[h]]).sort().values)
+    return torch.stack(out).view(rounds, H, K)
+
+
+def marginal_values(hands: torch.Tensor, loss: torch.Tensor, R: int, base=None) -> torch.Tensor:
+    """Mean loss of the hands without each row - of the hands with it, [R]; nan
+    for a row in every hand or in none.  hands [..., K], loss [...]; `base`
+    = (ids [K], loss) adds one hand.  Equals row_values on dealt hands."""
+    ids, l = hands.reshape(-1, hands.shape[-1]), loss.reshape(-1).double()
+    if base is not None:
+        ids, l = torch.cat([ids, base[0].view(1, -1)]), torch.cat([l, base[1].view(1).double()])
+    inn = torch.zeros(len(l), R, dtype=torch.bool).scatter_(1, ids, True)
+    n_in, s_in = inn.sum(0), (inn * l[:, None]).sum(0)
+    n_out, s_out = len(l) - n_in, l.sum() - s_in
+    v = s_out / n_out.clamp_min(1) - s_in / n_in.clamp_min(1)
+    return torch.where((n_in > 0) & (n_out > 0), v, torch.full_like(v, float("nan"))).to(loss.dtype)
 
 
 def locate_rows(held: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
@@ -124,7 +169,8 @@ def report(shards: list, out: Path) -> dict:
            for k in ("set_ans", "set_text", "mean_ans", "mean_text", "dist")}
     rep = {}
     print(f"\nanswer NLL by distance to the needed fact ({len(cat['dist'])} stories; lower is better)")
-    print(f"  {'chunks back':<12}{'n':>6}{'random 64':>11}" + "".join(f"{s:>9}" for s in SETS))
+    col = "swap hands" if shards[0].get("args", {}).get("around_own") else "random 64"   # mean_ans's hands
+    print(f"  {'chunks back':<12}{'n':>6}{col:>11}" + "".join(f"{s:>9}" for s in SETS))
     for lo, hi in BINS:
         m = (cat["dist"] >= lo) & (cat["dist"] <= hi)
         if not bool(m.any()):
@@ -164,6 +210,9 @@ def parse_args(argv=None):
     p.add_argument("--T", type=int, default=8)
     p.add_argument("--dtype", default="float32", choices=["float32", "bfloat16"])
     p.add_argument("--seed", type=int, default=79)
+    p.add_argument("--around_own", action="store_true",
+                   help="option 2b: hands around the memory the buffer held, not random 64")
+    p.add_argument("--swap", type=int, default=16, help="--around_own: rows swapped per hand")
     return p.parse_args(argv)
 
 
@@ -194,6 +243,9 @@ def main(argv=None) -> int:
                                config_overrides=parse_config_overrides(a.set) or None)
     cortex = _unwrap(model).cortex
     buf, store, orig = cortex.prefix, cortex._store_e, cortex.prefix.merge
+    if a.around_own and not getattr(buf, "keep_policy", False):
+        raise SystemExit("--around_own measures around the keep policy's memory: "
+                         "--set v2_keep_policy=true (the untrained start if the checkpoint has none)")
     W, K, D, R = buf.n_vec, buf.n_slots, buf.hidden_size, a.chunks * buf.n_vec
     written = []
 
@@ -252,15 +304,22 @@ def main(argv=None) -> int:
                 x, y = X[b:b + 1, -L - 1:-1], X[b:b + 1, -L:]
                 z = m[b:b + 1, :, D:] if buf.carries_latent else None
                 n_ans, n_text = meta["answer_len"], L - meta["probe_len"]
-                hands = deal(R, K, a.rounds, torch.Generator().manual_seed(a.seed + kept[b]))
+                gen = torch.Generator().manual_seed(a.seed + kept[b])
+                hands = (around_hands(own[b], R, K, a.swap, a.rounds, gen) if a.around_own
+                         else deal(R, K, a.rounds, gen))
                 al, tl = (v.view(a.rounds, -1) for v in score(
                     x, y, rows[b][hands.flatten().to(device)].view(-1, K, D), z, n_ans, n_text))
-                h = a.rounds // 2
-                av = torch.stack([row_values(hands[:h], al[:h], R), row_values(hands[h:], al[h:], R)])
-                tv = torch.stack([row_values(hands[:h], tl[:h], R), row_values(hands[h:], tl[h:], R)])
                 fixed = torch.stack([own[b].cpu(), torch.arange(R - K, R), novel[b].cpu(),
                                      fact_rows(R, W, K, meta["distance"])])
                 sa, st = score(x, y, rows[b][fixed.flatten().to(device)].view(-1, K, D), z, n_ans, n_text)
+                h = a.rounds // 2
+                if a.around_own:
+                    av, tv = (torch.stack([marginal_values(hands[i], v[i], R, (fixed[0], f[0]))
+                                           for i in (slice(0, h), slice(h, None))])
+                              for v, f in ((al, sa), (tl, st)))
+                else:
+                    av = torch.stack([row_values(hands[:h], al[:h], R), row_values(hands[h:], al[h:], R)])
+                    tv = torch.stack([row_values(hands[:h], tl[:h], R), row_values(hands[h:], tl[h:], R)])
                 for k, v in (("rows", rows[b].half().cpu()), ("ans", av), ("text", tv), ("own", own[b].cpu()),
                              ("set_ans", sa), ("set_text", st), ("mean_ans", al.mean()), ("mean_text", tl.mean()),
                              ("dist", torch.tensor(meta["distance"]))):
