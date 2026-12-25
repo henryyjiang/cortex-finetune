@@ -1,0 +1,712 @@
+{
+  "qa1": [
+    {
+      "bucket": "1k",
+      "question": "Where is John? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "Where is Mary? ",
+      "gold": "bathroom",
+      "pred": " bathroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "Where is Sandra? ",
+      "gold": "kitchen",
+      "pred": " kitchen\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "Where is Sandra? ",
+      "gold": "hallway",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Where is Sandra? ",
+      "gold": "kitchen",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is John? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is Mary? ",
+      "gold": "bathroom",
+      "pred": " bathroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is Sandra? ",
+      "gold": "kitchen",
+      "pred": " kitchen\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is Sandra? ",
+      "gold": "hallway",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is Sandra? ",
+      "gold": "kitchen",
+      "pred": " kitchen\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is John? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is Mary? ",
+      "gold": "bathroom",
+      "pred": " bathroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is Sandra? ",
+      "gold": "kitchen",
+      "pred": " kitchen\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is Sandra? ",
+      "gold": "hallway",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is Sandra? ",
+      "gold": "kitchen",
+      "pred": " kitchen\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is John? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is Mary? ",
+      "gold": "bathroom",
+      "pred": " bathroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is Sandra? ",
+      "gold": "kitchen",
+      "pred": " kitchen\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is Sandra? ",
+      "gold": "hallway",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is Sandra? ",
+      "gold": "kitchen",
+      "pred": " garden\n\n",
+      "correct": false
+    }
+  ],
+  "qa2": [
+    {
+      "bucket": "1k",
+      "question": "Where is the milk? ",
+      "gold": "hallway",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " kitchen\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "Where is the milk? ",
+      "gold": "garden",
+      "pred": " kitchen\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is the milk? ",
+      "gold": "hallway",
+      "pred": " kitchen\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " kitchen\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Where is the milk? ",
+      "gold": "garden",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is the milk? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Where is the milk? ",
+      "gold": "garden",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is the milk? ",
+      "gold": "hallway",
+      "pred": " kitchen\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " hallway\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is the football? ",
+      "gold": "hallway",
+      "pred": " kitchen\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where is the milk? ",
+      "gold": "garden",
+      "pred": " kitchen\n\n",
+      "correct": false
+    }
+  ],
+  "qa3": [
+    {
+      "bucket": "1k",
+      "question": "Where was the apple before the bathroom? ",
+      "gold": "office",
+      "pred": " bathroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Where was the apple before the hallway? ",
+      "gold": "office",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Where was the apple before the hallway? ",
+      "gold": "office",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Where was the football before the garden? ",
+      "gold": "bathroom",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Where was the football before the garden? ",
+      "gold": "bathroom",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where was the apple before the bathroom? ",
+      "gold": "office",
+      "pred": " bathroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where was the apple before the hallway? ",
+      "gold": "office",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where was the apple before the hallway? ",
+      "gold": "office",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where was the football before the garden? ",
+      "gold": "bathroom",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Where was the football before the garden? ",
+      "gold": "bathroom",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Where was the apple before the bathroom? ",
+      "gold": "office",
+      "pred": " bathroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Where was the apple before the hallway? ",
+      "gold": "office",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Where was the apple before the hallway? ",
+      "gold": "office",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Where was the football before the garden? ",
+      "gold": "bathroom",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Where was the football before the garden? ",
+      "gold": "bathroom",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where was the apple before the bathroom? ",
+      "gold": "office",
+      "pred": " bathroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where was the apple before the hallway? ",
+      "gold": "office",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where was the apple before the hallway? ",
+      "gold": "office",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where was the football before the garden? ",
+      "gold": "bathroom",
+      "pred": " garden\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Where was the football before the garden? ",
+      "gold": "bathroom",
+      "pred": " garden\n\n",
+      "correct": false
+    }
+  ],
+  "qa4": [
+    {
+      "bucket": "1k",
+      "question": "What is the bathroom east of?",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "What is west of the kitchen?",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "What is north of the garden?",
+      "gold": "bathroom",
+      "pred": " bathroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "What is south of the kitchen?",
+      "gold": "bedroom",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "What is east of the kitchen?",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "What is the bathroom east of?",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "What is west of the kitchen?",
+      "gold": "bedroom",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "What is north of the garden?",
+      "gold": "bathroom",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "What is south of the kitchen?",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "What is east of the kitchen?",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "What is the bathroom east of?",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "What is west of the kitchen?",
+      "gold": "bedroom",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "What is north of the garden?",
+      "gold": "bathroom",
+      "pred": " bedroom\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "What is south of the kitchen?",
+      "gold": "bedroom",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "What is east of the kitchen?",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "What is the bathroom east of?",
+      "gold": "bedroom",
+      "pred": " bedroom\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "What is west of the kitchen?",
+      "gold": "bedroom",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "What is north of the garden?",
+      "gold": "bathroom",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "What is south of the kitchen?",
+      "gold": "bedroom",
+      "pred": " hallway\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "What is east of the kitchen?",
+      "gold": "bedroom",
+      "pred": " hallway\n\n",
+      "correct": false
+    }
+  ],
+  "qa5": [
+    {
+      "bucket": "1k",
+      "question": "What did Fred give to Jeff? ",
+      "gold": "football",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Who gave the football to Jeff? ",
+      "gold": "Fred",
+      "pred": " Fred\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "What did Fred give to Jeff? ",
+      "gold": "football",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "1k",
+      "question": "Who did Fred give the football to? ",
+      "gold": "Jeff",
+      "pred": " Jeff\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "1k",
+      "question": "Who did Jeff give the football to? ",
+      "gold": "Fred",
+      "pred": " Fred\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "What did Fred give to Jeff? ",
+      "gold": "football",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Who gave the football to Jeff? ",
+      "gold": "Fred",
+      "pred": " Bill\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "What did Fred give to Jeff? ",
+      "gold": "football",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "2k",
+      "question": "Who did Fred give the football to? ",
+      "gold": "Jeff",
+      "pred": " Jeff\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "2k",
+      "question": "Who did Jeff give the football to? ",
+      "gold": "Fred",
+      "pred": " Fred\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "What did Fred give to Jeff? ",
+      "gold": "football",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Who gave the football to Jeff? ",
+      "gold": "Fred",
+      "pred": " Jeff\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "What did Fred give to Jeff? ",
+      "gold": "football",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "4k",
+      "question": "Who did Fred give the football to? ",
+      "gold": "Jeff",
+      "pred": " Jeff\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "4k",
+      "question": "Who did Jeff give the football to? ",
+      "gold": "Fred",
+      "pred": " Fred\n\n",
+      "correct": true
+    },
+    {
+      "bucket": "8k",
+      "question": "What did Fred give to Jeff? ",
+      "gold": "football",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Who gave the football to Jeff? ",
+      "gold": "Fred",
+      "pred": " Bill\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "What did Fred give to Jeff? ",
+      "gold": "football",
+      "pred": " milk\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Who did Fred give the football to? ",
+      "gold": "Jeff",
+      "pred": " Bill\n\n",
+      "correct": false
+    },
+    {
+      "bucket": "8k",
+      "question": "Who did Jeff give the football to? ",
+      "gold": "Fred",
+      "pred": " Fred\n\n",
+      "correct": true
+    }
+  ]
+}
