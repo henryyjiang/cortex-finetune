@@ -15,6 +15,13 @@ to the memory that policy held, so the fit must start from that same policy:
 policy has to hold the rows the buffer held (checked).  The epoch is chosen on
 half the held-out stories and reported on the other half.
 
+--stay_near (option 2c, 2026-12-25): those values are first-order, true for a
+memory within --swap rows of `own`, so the fit may not move further.  Each row
+outside `own` costs a price that rises while the fitted memories differ from
+`own` by more than --swap rows on average (dual ascent, starting at 0), and only
+an epoch within that limit on the choosing half can be picked.  Option 2b moved
+tens of rows with no limit and its predicted gains never showed in real forwards.
+
 Held-out stories compare it with the checkpoint's own buffer, pure FIFO and the
 novelty rule, in measured nats better than 64 random rows (0 by design).
 
@@ -75,6 +82,7 @@ def load(values: Path) -> dict:
     out = {k: torch.cat([b[k] for b in blobs]) for k in ("rows", "ans", "text", "own", "dist")}
     out["geometry"], out["checkpoint"] = blobs[0]["geometry"], ck.pop()
     out["around"] = bool(blobs[0].get("args", {}).get("around_own"))
+    out["swap"] = blobs[0].get("args", {}).get("swap")
     for k in ("ans", "text"):                     # a row never swapped in or out: no measured worth
         out[k] = out[k].nan_to_num(0.0)
     return out
@@ -113,6 +121,13 @@ def main(argv=None) -> int:
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--holdout", type=float, default=0.15)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--stay_near", action="store_true",
+                   help="around-own values only: keep the fitted memory within the measurement's "
+                        "--swap rows of `own` (option 2c)")
+    p.add_argument("--price_lr", type=float, default=1e-4,
+                   help="--stay_near: nats of price per row outside `own`, added per batch per row "
+                        "over the limit (a row's measured worth is ~0.01-0.05 nats: the price reaches "
+                        "that within about an epoch at 10 rows over)")
     a = p.parse_args(argv)
     src, dst = a.run / f"checkpoint_{a.step}" / "chkpt.pt", a.out_run / f"checkpoint_{a.step}"
     if a.out_run.resolve() == a.run.resolve() or (dst / "chkpt.pt").exists():
@@ -148,6 +163,17 @@ def main(argv=None) -> int:
         raise SystemExit(f"{n} stories leave {len(trn)} to train on; --batch is {a.batch}")
     value = (d["ans"] + a.text_weight * d["text"]).mean(1)                 # both halves
     held = {k: d[k][val] for k in ("ans", "text", "dist")} | {"geometry": g}
+    limit = None
+    if a.stay_near:
+        if not d["around"] or not d["swap"]:
+            raise SystemExit("--stay_near needs around-own values that record their --swap")
+        limit = float(d["swap"])
+    outside = ~torch.zeros_like(value, dtype=torch.bool).scatter_(1, d["own"], True)   # [n, R] not in `own`
+    price = 0.0
+
+    def moved(ids, split):
+        """Mean rows of a memory that `own` did not hold."""
+        return float(outside[split].gather(1, ids).sum(1).float().mean())
 
     def choose(split):
         with torch.no_grad():
@@ -167,15 +193,22 @@ def main(argv=None) -> int:
         if ep:
             order = trn[torch.randperm(len(trn))]
             for i in order.split(a.batch)[:len(order) // a.batch]:
-                loss = unroll(buf, d["rows"][i].to(dev), value[i].to(dev))[1]
+                v = value[i] - price * outside[i].float() if limit is not None else value[i]
+                ids, loss = unroll(buf, d["rows"][i].to(dev), v.to(dev))
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(learn.values(), 1.0)
                 opt.step()
-        got = float(value[sel].gather(1, choose(sel)).sum(1).mean())
-        print(f"epoch {ep:>3}  value kept on the choosing half {got:+.4f} nats", flush=True)
+                if limit is not None:
+                    price = max(0.0, price + a.price_lr * (moved(ids.cpu(), i) - limit))
+        ids = choose(sel)
+        got, mv = float(value[sel].gather(1, ids).sum(1).mean()), moved(ids, sel)
+        print(f"epoch {ep:>3}  value kept on the choosing half {got:+.4f} nats, {mv:5.1f} rows moved"
+              + (f" (limit {limit:.0f}, price {price:.4f})" if limit is not None else ""), flush=True)
         if ep == 0:
             start = choose(val)
+        if limit is not None and mv > limit:
+            continue
         if best is None or got > best:
             best, best_ep = got, ep
             best_state = {k: v.detach().cpu().clone() for k, v in learn.items()}
@@ -185,7 +218,8 @@ def main(argv=None) -> int:
     best_ids = choose(val)
     best = float(value[val].gather(1, best_ids).sum(1).mean())           # on stories it never chose by
 
-    rep = {"epoch": best_ep, "value": best, "around_own": d["around"], "stories": n, "held_out": cut, "text_weight": a.text_weight}
+    rep = {"epoch": best_ep, "value": best, "around_own": d["around"], "stories": n, "held_out": cut,
+           "text_weight": a.text_weight, "moved": moved(best_ids, val), "moved_limit": limit}
     print(f"\nheld-out stories ({cut}), nats better than 64 random rows; in brackets, rows held of the "
           "chunk with the needed fact")
     if d["around"]:

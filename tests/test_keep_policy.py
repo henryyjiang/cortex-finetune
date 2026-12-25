@@ -300,7 +300,7 @@ def test_keep_only_freezes_all_but_the_keep_net():
         cortex_graft.set_keep_only_trainable(torch.nn.Linear(2, 2))
 
 
-def _around_run(tmp_path, own_fn):
+def _around_run(tmp_path, own_fn, swap=None):
     """A gated_v2 parent checkpoint + one around-own shard whose `own` comes from own_fn."""
     torch.manual_seed(7)
     run = tmp_path / "parent"
@@ -317,7 +317,7 @@ def _around_run(tmp_path, own_fn):
     torch.save({"rows": rows.half(), "ans": vals, "text": vals.clone(), "own": own_fn(rows),
                 "dist": torch.randint(0, chunks, (n,)), "tasks": ["qa1"] * n,
                 "geometry": {"W": W, "K": K, "D": D, "chunks": chunks},
-                "checkpoint": str(run / "checkpoint_1"), "args": {"around_own": True}},
+                "checkpoint": str(run / "checkpoint_1"), "args": {"around_own": True, "swap": swap}},
                tmp_path / "rv" / "shard_000000.pt")
     return ["--values", str(tmp_path / "rv"), "--run", str(run), "--step", "1",
             "--out_run", str(tmp_path / "fit"), "--epochs", "4", "--batch", "8", "--text_weight", "0",
@@ -339,3 +339,22 @@ def test_fit_refuses_around_values_from_another_memory(tmp_path):
     argv = _around_run(tmp_path, lambda r: torch.arange(R - K, R).expand(len(r), -1))   # FIFO, not the policy
     with pytest.raises(SystemExit, match="not the one the values were measured around"):
         fit.main(argv)
+
+
+def test_stay_near_keeps_the_fit_within_the_swapped_rows(tmp_path):
+    # option 2c: around-own values hold within --swap rows of `own`, so the fit may not move further
+    with torch.no_grad():
+        argv = _around_run(tmp_path, lambda r: mrv.replay(_buf(carries_latent=False), r.half().float()), swap=2)
+    assert fit.main(argv + ["--out_run", str(tmp_path / "free")]) == 0
+    free = json.loads((tmp_path / "free" / "keep_fit.json").read_text())
+    assert free["moved"] > 2 and free["moved_limit"] is None          # unlimited, it moves further
+    assert fit.main(argv + ["--stay_near", "--price_lr", "1.0"]) == 0
+    rep = json.loads((tmp_path / "fit" / "keep_fit.json").read_text())
+    assert rep["moved_limit"] == 2 and rep["epoch"] > 0 and rep["moved"] < free["moved"]
+
+
+def test_stay_near_needs_the_measured_swap(tmp_path):
+    with torch.no_grad():
+        argv = _around_run(tmp_path, lambda r: mrv.replay(_buf(carries_latent=False), r.half().float()))
+    with pytest.raises(SystemExit, match="record their --swap"):
+        fit.main(argv + ["--stay_near"])

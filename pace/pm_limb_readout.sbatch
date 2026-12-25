@@ -565,6 +565,13 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     #   sbatch --array=11 -t 12:00:00 --export=ALL,ROWVALUE=1,AROUND=1,RUN_SUFFIX=-fb,FIT_OUT=pm-babi-fit2b1,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     #   sbatch --array=11 -t 12:00:00 --export=ALL,ROWVALUE=1,AROUND=1,RUN_SUFFIX=-fit2b1,FIT_OUT=pm-babi-fit2b2,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     #   then FAR=1 with RUN_SUFFIX=-fit2b2, against keep_start/, novel/ and -fit
+    # Option 2c (2026-12-25): 2b lost the near range and book text.  Two fixes, one
+    # round, both refit round 1's values (the shards resume, nothing is re-measured):
+    # TEXT_WEIGHT=0.03 back (2c-text, the split test), and STAY_NEAR=1, the fit kept
+    # within the measurement's 16 swapped rows of the memory it was measured around.
+    #   sbatch --array=11 -t 2:00:00 --export=ALL,ROWVALUE=1,AROUND=1,RUN_SUFFIX=-fb,FIT_OUT=pm-babi-fit2ctext,TEXT_WEIGHT=0.03,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   sbatch --array=11 -t 2:00:00 --export=ALL,ROWVALUE=1,AROUND=1,RUN_SUFFIX=-fb,FIT_OUT=pm-babi-fit2c,TEXT_WEIGHT=0.03,STAY_NEAR=1,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   then FAR=1 with RUN_SUFFIX=-fit2ctext and -fit2c, against keep_start/ and -fit
     if [ "${ROWVALUE:-}" = "1" ]; then
         if [ "${AROUND:-}" = "1" ]; then
             [ "$LIMB" = "babi" ] || { echo "AROUND=1 is for the babi limb (--array=11)"; exit 1; }
@@ -592,9 +599,10 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
             --data data/pg19_fw50_olmo_len4096 --start_row 48000 --stories "${STORIES:-2400}" \
             --T "$T" --out_dir "$RV" || exit 1
         cp "$RV/ceiling.json" "$RES/row_value_ceiling$TAG.json"
-        step "fit the keep policy (text weight $TW)"
+        [ -n "${STAY_NEAR:-}" ] && [ "${AROUND:-}" != "1" ] && { echo "STAY_NEAR=1 needs AROUND=1"; exit 1; }
+        step "fit the keep policy (text weight $TW${STAY_NEAR:+, within --swap rows of own})"
         python tools/fit_keep_policy.py --values "$RV" --run "cortex-pm/$LIMB_RUN" --step "$STOP" \
-            --out_run "$OUT_RUN" --text_weight "$TW" || exit 1
+            --out_run "$OUT_RUN" --text_weight "$TW" ${STAY_NEAR:+--stay_near} || exit 1
         mkdir -p "eval_results/pm/limbs/${OUT_RUN#cortex-pm/}"
         cp "$OUT_RUN/keep_fit.json" "eval_results/pm/limbs/${OUT_RUN#cortex-pm/}/keep_fit.json"
         echo "=== pm_read $LIMB (ROWVALUE) finished ($(date +%H:%M:%S)) -> $RES ==="
