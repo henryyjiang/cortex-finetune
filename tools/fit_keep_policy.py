@@ -22,6 +22,12 @@ outside `own` costs a price that rises while the fitted memories differ from
 an epoch within that limit on the choosing half can be picked.  Option 2b moved
 tens of rows with no limit and its predicted gains never showed in real forwards.
 
+--save_epochs (step 4, 2026-12-26): every epoch's keep net (epoch 0 = the start)
+goes to --out_run/epochs.pt with its predicted value, for
+evals/select_keep_policy.py to choose among by real forwards.  Its predicted
+values never held (+0.35 forecast at 9-16 back, ~+0.01 read), so it is written
+even when no epoch is predicted to beat the start.
+
 Held-out stories compare it with the checkpoint's own buffer, pure FIFO and the
 novelty rule, in measured nats better than 64 random rows (0 by design).
 
@@ -121,6 +127,8 @@ def main(argv=None) -> int:
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--holdout", type=float, default=0.15)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--save_epochs", action="store_true",
+                   help="write every epoch's keep net to --out_run/epochs.pt (step 4)")
     p.add_argument("--stay_near", action="store_true",
                    help="around-own values only: keep the fitted memory within the measurement's "
                         "--swap rows of `own` (option 2c)")
@@ -188,7 +196,7 @@ def main(argv=None) -> int:
             raise SystemExit("the replayed policy is not the one the values were measured around")
 
     opt = torch.optim.AdamW(learn.values(), lr=a.lr, weight_decay=0.01)
-    best, best_state = None, None
+    best, best_state, epochs = None, None, []
     for ep in range(a.epochs + 1):                                         # epoch 0 = before any step
         if ep:
             order = trn[torch.randperm(len(trn))]
@@ -207,6 +215,9 @@ def main(argv=None) -> int:
               + (f" (limit {limit:.0f}, price {price:.4f})" if limit is not None else ""), flush=True)
         if ep == 0:
             start = choose(val)
+        if a.save_epochs:
+            epochs.append({"epoch": ep, "pred": got, "moved": mv,
+                           "state": {k: v.detach().cpu().clone() for k, v in learn.items()}})
         if limit is not None and mv > limit:
             continue
         if best is None or got > best:
@@ -242,21 +253,35 @@ def main(argv=None) -> int:
     rep["per_story_hindsight"] = cross
     print(f"  per-story hindsight (chosen on half the rounds, scored on the other; noisy, not a "
           f"ceiling): {cross:+.3f} against fitted {best:+.3f} (epoch {best_ep})")
+    if a.save_epochs:
+        a.out_run.mkdir(parents=True, exist_ok=True)
+        torch.save({"epochs": epochs, "text_weight": a.text_weight, "values": str(a.values),
+                    "checkpoint": str(src)}, a.out_run / "epochs.pt")
+        (a.out_run / "keep_fit.json").write_text(json.dumps(rep, indent=2))
+        print(f"wrote {a.out_run / 'epochs.pt'} ({len(epochs)} epochs)")
     if best_ep == 0:
-        raise SystemExit("no epoch beat the starting policy on held-out stories: nothing written")
+        raise SystemExit("no epoch beat the starting policy on held-out stories: nothing written"
+                         + (" (epochs.pt is written)" if a.save_epochs else ""))
+    write_policy(ckpt, best_state, "keep_fit", rep, a.run, a.out_run, a.step)
+    return 0
 
-    ckpt.pop("optimizer", None)                                            # branch only, never resume
-    ckpt["model"].update({PRE + k: v for k, v in best_state.items()})
-    ckpt["keep_fit"] = rep
+
+def write_policy(ckpt: dict, state: dict, key: str, rep: dict, run: Path, out_run: Path, step: int) -> None:
+    """out_run/checkpoint_<step>/chkpt.pt = the parent with this keep net (no optimizer:
+    branch or read out, never resume), the parent's diag marked v2_keep_policy, and
+    out_run/<key>.json."""
+    dst = out_run / f"checkpoint_{step}"
+    ckpt.pop("optimizer", None)
+    ckpt["model"].update({PRE + k: v for k, v in state.items()})
+    ckpt[key] = rep
     dst.mkdir(parents=True, exist_ok=True)
     torch.save(ckpt, dst / "chkpt.pt")
-    with open(a.run / "cortex_diag.jsonl") as fi, open(a.out_run / "cortex_diag.jsonl", "w") as fo:
+    with open(run / "cortex_diag.jsonl") as fi, open(out_run / "cortex_diag.jsonl", "w") as fo:
         for line in fi:
             if line.strip():
                 fo.write(json.dumps({**json.loads(line), "v2_keep_policy": 1}) + "\n")
-    (a.out_run / "keep_fit.json").write_text(json.dumps(rep, indent=2))
+    (out_run / f"{key}.json").write_text(json.dumps(rep, indent=2))
     print(f"wrote {dst}")
-    return 0
 
 
 if __name__ == "__main__":

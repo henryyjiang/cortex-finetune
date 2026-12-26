@@ -358,3 +358,96 @@ def test_stay_near_needs_the_measured_swap(tmp_path):
         argv = _around_run(tmp_path, lambda r: mrv.replay(_buf(carries_latent=False), r.half().float()))
     with pytest.raises(SystemExit, match="record their --swap"):
         fit.main(argv + ["--stay_near"])
+
+
+def test_save_epochs_writes_every_epoch_from_the_start(tmp_path):
+    # step 4: the forecast pick is not trusted, so every epoch goes on to the real-forward selection
+    with torch.no_grad():
+        argv = _around_run(tmp_path, lambda r: mrv.replay(_buf(carries_latent=False), r.half().float()))
+    assert fit.main(argv + ["--save_epochs"]) == 0
+    blob = torch.load(tmp_path / "fit" / "epochs.pt", weights_only=False)
+    assert [e["epoch"] for e in blob["epochs"]] == list(range(5)) and blob["text_weight"] == 0
+    assert all(k.startswith("keep_net.") for k in blob["epochs"][0]["state"])
+    # epoch 0 is the start: loaded into a fresh buffer it replays what the buffer held
+    rows = torch.randn(3, 9 * W, D)
+    b = _buf(carries_latent=False)
+    b.load_state_dict(blob["epochs"][0]["state"], strict=False)
+    with torch.no_grad():
+        assert torch.equal(fit.unroll(b, rows)[0].sort(1).values, mrv.replay(_buf(carries_latent=False), rows))
+
+
+def test_selection_blends_toward_the_start_and_pairs_its_report():
+    import select_keep_policy as sel
+    s0, s1, s2 = ({"keep_net.w": torch.full((2,), float(v))} for v in (0, 4, 8))
+    blob = {"epochs": [{"epoch": 0, "pred": 0.0, "state": s0}, {"epoch": 1, "pred": 0.5, "state": s1},
+                       {"epoch": 2, "pred": 0.9, "state": s2}]}
+    c = sel.candidates(blob, 1, [0.25, 0.5])
+    assert list(c) == ["e0", "e1", "e2", "e2@0.25", "e2@0.5"]       # blends of the best forecast only
+    assert torch.equal(c["e2@0.25"]["keep_net.w"], torch.full((2,), 2.0))
+    with pytest.raises(SystemExit, match="no epoch 0"):
+        sel.candidates({"epochs": blob["epochs"][1:]}, 1, [0.5])
+    rows = [{"dist": d, "e0": {"ans": 1.0, "text": 10.0}, "e2": {"ans": 1.0 - g, "text": 10.0}}
+            for d, g in ((1, 0.2), (6, 0.4), (6, 0.6), (12, 0.1))]
+    s = sel.summarize(rows, ["e2"], "e0", 0.03)["e2"]
+    assert s["objective"][0] == pytest.approx(-0.325) and s["objective"][3] == 4
+    assert s["ans 5-8"][0] == pytest.approx(-0.5) and s["ans 5-8"][3] == 2
+    assert s["text"][0] == 0.0
+
+
+def test_select_main_runs_end_to_end_on_a_stub_model(tmp_path, monkeypatch):
+    # the selection loop (chain, replay, dedupe, choose, report, write) on a toy model
+    import types
+    import datasets
+    import model_utils
+    import prepare_recall_mix
+    import select_keep_policy as sel
+    import transformers
+    V, L, N = 50, 16, 6
+    torch.manual_seed(3)
+
+    class Stub(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.prefix = _buf(carries_latent=False)                     # a submodule: moves with .to()
+            self.cortex = types.SimpleNamespace(prefix=self.prefix, _store_e=lambda c: c)
+            self.emb, self.head = torch.nn.Embedding(V, D), torch.nn.Linear(D, V)
+
+        def forward(self, input_ids, num_steps=None, m_cross_in=None, return_m_cross=False, **kw):
+            h = self.emb(input_ids)
+            if return_m_cross:
+                new = h.view(h.shape[0], W, -1, D).mean(2)
+                return types.SimpleNamespace(m_cross=self.cortex.prefix.merge(m_cross_in, new))
+            return types.SimpleNamespace(logits=self.head(h + m_cross_in.float().mean(1, keepdim=True)))
+
+    model = Stub()
+    monkeypatch.setattr(model_utils, "load_checkpoint", lambda *a, **k: (model.to(a[4]), None))
+    monkeypatch.setattr(model_utils, "_unwrap", lambda m: m)
+    monkeypatch.setattr(datasets, "load_from_disk", lambda p: [{"input_ids": [0] * 4097}] * 61000)
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **k: None)
+    monkeypatch.setattr(sel, "story_rows", lambda ds, i, n: (lambda r: [r.randrange(V) for _ in range(n)])(random.Random(i)))
+    monkeypatch.setattr(prepare_recall_mix, "babi_row", lambda base, rng, *a, **k: (
+        base, {"distance": rng.randrange(N), "task": "qa1", "answer_len": 2, "probe_len": 4}))
+    s0 = {"keep_net." + k: v.clone() for k, v in model.cortex.prefix.keep_net.state_dict().items()}
+    s1 = {k: v + (0.5 * torch.randn_like(v) if "head" in k else 0) for k, v in s0.items()}
+    torch.save({"epochs": [{"epoch": 0, "pred": 0.0, "state": s0}, {"epoch": 1, "pred": 0.1, "state": s1}],
+                "text_weight": 0.03}, tmp_path / "epochs.pt")
+    (tmp_path / "parent" / "checkpoint_1").mkdir(parents=True)
+    torch.save({"model": {}}, tmp_path / "parent" / "checkpoint_1" / "chkpt.pt")
+    (tmp_path / "parent" / "cortex_diag.jsonl").write_text('{"step": 1}\n')
+    argv = ["--model_name", "x", "--checkpoint", str(tmp_path / "parent" / "checkpoint_1"),
+            "--epochs", str(tmp_path / "epochs.pt"), "--run", str(tmp_path / "parent"), "--step", "1",
+            "--out_run", str(tmp_path / "sel"), "--data", "x", "--stories", "8", "--batch", "2",
+            "--chunks", str(N), "--seq_len", str(L), "--blend_top", "1", "--blends", "0.5"]
+    try:
+        rc = sel.main(argv)
+    except SystemExit as e:
+        assert "nothing written" in str(e)
+        rc = None
+    rep = json.loads((tmp_path / "sel" / "keep_select.json").read_text())
+    assert rep["candidates"] == 3 and rep["stories"] == {"choose": 4, "report": 4}
+    assert set(rep["report_vs_start"]) >= {"novel3", "newest", rep["chosen"]}
+    assert rep["choose_objective_vs_start"]["e0"] == 0
+    assert (rc == 0) == (tmp_path / "sel" / "checkpoint_1" / "chkpt.pt").exists()
+    if rc == 0:
+        saved = torch.load(tmp_path / "sel" / "checkpoint_1" / "chkpt.pt", weights_only=False)
+        assert saved["keep_select"]["chosen"] != "e0" and any(k.startswith(fit.PRE + "keep_net.") for k in saved["model"])

@@ -572,6 +572,32 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     #   sbatch --array=11 -t 2:00:00 --export=ALL,ROWVALUE=1,AROUND=1,RUN_SUFFIX=-fb,FIT_OUT=pm-babi-fit2ctext,TEXT_WEIGHT=0.03,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     #   sbatch --array=11 -t 2:00:00 --export=ALL,ROWVALUE=1,AROUND=1,RUN_SUFFIX=-fb,FIT_OUT=pm-babi-fit2c,TEXT_WEIGHT=0.03,STAY_NEAR=1,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     #   then FAR=1 with RUN_SUFFIX=-fit2ctext and -fit2c, against keep_start/ and -fit
+    # Step 4 (2026-12-26): option 2 refit (random-hand values, text weight 0.03) with
+    # every epoch saved (SAVE_EPOCHS=1 -> FIT_OUT/epochs.pt), then SELECT=1 chooses
+    # among the epochs and their blends toward the start by REAL forwards on fresh
+    # stories (evals/select_keep_policy.py -> SEL_OUT), then FAR=1 on SEL_OUT.
+    #   sbatch --array=11 -t 10:00:00 --export=ALL,ROWVALUE=1,RUN_SUFFIX=-fb,FIT_OUT=pm-babi-fit4,SAVE_EPOCHS=1,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,SELECT=1,RUN_SUFFIX=-fb,EPOCHS_RUN=pm-babi-fit4,SEL_OUT=pm-babi-sel4,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,FAR=1,RUN_SUFFIX=-sel4,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    if [ "${SELECT:-}" = "1" ]; then
+        { [ "$LIMB" = "babi" ] && [ "${RUN_SUFFIX:-}" = "-fb" ]; } || {
+            echo "SELECT=1 runs on the parent pm-babi-fb (--array=11, RUN_SUFFIX=-fb)"; exit 1; }
+        [ -n "${EPOCHS_RUN:-}" ] && [ -n "${SEL_OUT:-}" ] || { echo "SELECT=1 needs EPOCHS_RUN= and SEL_OUT="; exit 1; }
+        [ -e "cortex-pm/$EPOCHS_RUN/epochs.pt" ] || {
+            echo "cortex-pm/$EPOCHS_RUN/epochs.pt is missing: fit with ROWVALUE=1 SAVE_EPOCHS=1 first"; exit 1; }
+        step "choose a keep policy by real forwards (${SEL_STORIES:-1200} fresh stories, T $T)"
+        RC_ALL=0
+        python evals/select_keep_policy.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --set v2_keep_policy=true --epochs "cortex-pm/$EPOCHS_RUN/epochs.pt" \
+            --run "cortex-pm/$LIMB_RUN" --step "$STOP" --out_run "cortex-pm/$SEL_OUT" \
+            --data data/pg19_fw50_olmo_len4096 --stories "${SEL_STORIES:-1200}" --T "$T" || RC_ALL=$?
+        if [ -e "cortex-pm/$SEL_OUT/keep_select.json" ]; then
+            mkdir -p "eval_results/pm/limbs/$SEL_OUT"
+            cp "cortex-pm/$SEL_OUT/keep_select.json" "eval_results/pm/limbs/$SEL_OUT/keep_select.json"
+        fi
+        echo "=== pm_read $LIMB (SELECT) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> eval_results/pm/limbs/$SEL_OUT ==="
+        exit $RC_ALL
+    fi
     if [ "${ROWVALUE:-}" = "1" ]; then
         if [ "${AROUND:-}" = "1" ]; then
             [ "$LIMB" = "babi" ] || { echo "AROUND=1 is for the babi limb (--array=11)"; exit 1; }
@@ -590,7 +616,7 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
                 echo "ROWVALUE=1 measures pm-babi-fb (--array=11, RUN_SUFFIX=-fb)"; exit 1; }
             RV="cortex-pm/$LIMB_RUN/row_value"
             MARGS=""
-            OUT_RUN=cortex-pm/pm-babi-fit
+            OUT_RUN="cortex-pm/${FIT_OUT:-pm-babi-fit}"
             TW=${TEXT_WEIGHT:-0.03}
             TAG=""
         fi
@@ -601,8 +627,11 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
         cp "$RV/ceiling.json" "$RES/row_value_ceiling$TAG.json"
         [ -n "${STAY_NEAR:-}" ] && [ "${AROUND:-}" != "1" ] && { echo "STAY_NEAR=1 needs AROUND=1"; exit 1; }
         step "fit the keep policy (text weight $TW${STAY_NEAR:+, within --swap rows of own})"
-        python tools/fit_keep_policy.py --values "$RV" --run "cortex-pm/$LIMB_RUN" --step "$STOP" \
-            --out_run "$OUT_RUN" --text_weight "$TW" ${STAY_NEAR:+--stay_near} || exit 1
+        # with SAVE_EPOCHS the forecast pick may write nothing; the saved epochs still go on to SELECT
+        if ! python tools/fit_keep_policy.py --values "$RV" --run "cortex-pm/$LIMB_RUN" --step "$STOP" \
+                --out_run "$OUT_RUN" --text_weight "$TW" ${STAY_NEAR:+--stay_near} ${SAVE_EPOCHS:+--save_epochs}; then
+            { [ -n "${SAVE_EPOCHS:-}" ] && [ -e "$OUT_RUN/epochs.pt" ]; } || exit 1
+        fi
         mkdir -p "eval_results/pm/limbs/${OUT_RUN#cortex-pm/}"
         cp "$OUT_RUN/keep_fit.json" "eval_results/pm/limbs/${OUT_RUN#cortex-pm/}/keep_fit.json"
         echo "=== pm_read $LIMB (ROWVALUE) finished ($(date +%H:%M:%S)) -> $RES ==="
