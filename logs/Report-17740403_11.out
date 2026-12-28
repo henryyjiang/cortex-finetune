@@ -1,0 +1,123 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-27-2026 21:59:38
+Job ID:    17740403
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+    v2capwarm: gated_v2 and E cap 82.0 confirmed against its diag
+=== pm_read | babi | cortex-pm/pm-babi-fb/checkpoint_48558 -> eval_results/pm/limbs/pm-babi-fb ===
+    commit: 5ff9431
+
+--- [babi] measured row value (2400 stories of 24 chunks, T 8)  (21:59:43)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.55s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:01<00:00,  1.26it/s]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-fb/checkpoint_48558/chkpt.pt: 0 missing / 0 unexpected keys
+
+answer NLL by distance to the needed fact (2204 stories; lower is better)
+  chunks back      n  random 64      own   newest   novel3     fact
+  0-4           1001      1.679    1.533    1.465    1.605    1.465
+  5-8            540      1.820    1.837    1.870    1.710    1.716
+  9-16           516      1.872    1.887    1.903    1.766    1.763
+  17-            147      1.912    1.942    1.947    1.940    1.806
+  book-text nats in the question chunk: random 1165.14  own 1154.29  newest 1157.08  novel3 1156.64  fact 1156.96
+
+--- [babi] fit the keep policy (text weight 0.03)  (22:06:17)
+epoch   0  value kept on the choosing half +0.4864 nats,  42.8 rows moved
+epoch   1  value kept on the choosing half +1.3384 nats,  43.1 rows moved
+epoch   2  value kept on the choosing half +1.3924 nats,  49.2 rows moved
+epoch   3  value kept on the choosing half +1.0724 nats,  52.1 rows moved
+epoch   4  value kept on the choosing half +1.2220 nats,  52.7 rows moved
+epoch   5  value kept on the choosing half +1.1104 nats,  52.7 rows moved
+epoch   6  value kept on the choosing half +1.1170 nats,  53.1 rows moved
+epoch   7  value kept on the choosing half +1.1369 nats,  52.8 rows moved
+epoch   8  value kept on the choosing half +1.0702 nats,  53.6 rows moved
+epoch   9  value kept on the choosing half +1.3005 nats,  53.4 rows moved
+epoch  10  value kept on the choosing half +1.1822 nats,  53.7 rows moved
+epoch  11  value kept on the choosing half +1.0986 nats,  53.6 rows moved
+epoch  12  value kept on the choosing half +1.0803 nats,  53.8 rows moved
+epoch  13  value kept on the choosing half +1.1760 nats,  54.2 rows moved
+epoch  14  value kept on the choosing half +1.0917 nats,  54.3 rows moved
+epoch  15  value kept on the choosing half +1.2896 nats,  54.4 rows moved
+epoch  16  value kept on the choosing half +1.1485 nats,  54.3 rows moved
+epoch  17  value kept on the choosing half +1.1120 nats,  54.3 rows moved
+epoch  18  value kept on the choosing half +1.1387 nats,  53.8 rows moved
+epoch  19  value kept on the choosing half +1.0563 nats,  54.9 rows moved
+epoch  20  value kept on the choosing half +1.0232 nats,  54.6 rows moved
+epoch  21  value kept on the choosing half +1.1301 nats,  54.8 rows moved
+epoch  22  value kept on the choosing half +1.0149 nats,  54.6 rows moved
+epoch  23  value kept on the choosing half +1.0269 nats,  54.8 rows moved
+epoch  24  value kept on the choosing half +1.1129 nats,  54.9 rows moved
+epoch  25  value kept on the choosing half +1.0360 nats,  54.7 rows moved
+epoch  26  value kept on the choosing half +1.1035 nats,  54.7 rows moved
+epoch  27  value kept on the choosing half +1.0251 nats,  55.0 rows moved
+epoch  28  value kept on the choosing half +0.9076 nats,  54.8 rows moved
+epoch  29  value kept on the choosing half +0.9546 nats,  55.1 rows moved
+epoch  30  value kept on the choosing half +1.0303 nats,  55.0 rows moved
+
+held-out stories (165), nats better than 64 random rows; in brackets, rows held of the chunk with the needed fact
+  memory       text        answer 0-4      answer 5-8     answer 9-16      answer 17-
+  own          9.16      0.475 ( 9.1)    0.336 ( 3.7)   -0.173 ( 0.3)   -0.435 ( 0.2)
+  newest       9.44      0.620 (13.0)    0.118 ( 0.0)   -0.339 ( 0.0)   -0.329 ( 0.0)
+  novel3       5.40      0.352 ( 6.0)    0.224 ( 3.0)   -0.074 ( 3.0)    0.122 ( 0.6)
+  start        5.24      0.031 ( 4.7)    0.127 ( 2.5)    0.131 ( 1.6)   -0.184 ( 1.9)
+  fitted      37.37      0.315 ( 3.1)   -0.501 ( 2.4)    0.008 ( 1.9)   -0.305 ( 2.1)
+  per-story hindsight (chosen on half the rounds, scored on the other; noisy, not a ceiling): +1.060 against fitted +1.118 (epoch 2)
+wrote cortex-pm/pm-babi-fit4/epochs.pt (31 epochs)
+wrote cortex-pm/pm-babi-fit4/checkpoint_48558
+=== pm_read babi (ROWVALUE) finished (22:09:01) -> eval_results/pm/limbs/pm-babi-fb ===
+---------------------------------------
+Begin Slurm Epilog: Dec-27-2026 22:09:01
+Job ID:        17740403
+Array Job ID:  17740403_11
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=01:15:44,vmem=0,walltime=00:09:28,mem=39121640K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-02-012-9-0
+---------------------------------------

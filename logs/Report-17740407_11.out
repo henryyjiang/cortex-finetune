@@ -1,0 +1,415 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-28-2026 07:58:33
+Job ID:    17740407
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+    v2capwarm: gated_v2 and E cap 82.0 confirmed against its diag
+=== pm_read | babi | cortex-pm/pm-babi-fb/checkpoint_48558 -> eval_results/pm/limbs/pm-babi-fb ===
+    commit: 5ff9431
+
+--- [babi] choose a keep policy by real forwards (1200 fresh stories, T 8)  (07:58:39)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_keep_policy: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:02<00:02,  2.07s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.07s/it]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.keep_net.blocks.0.down.bias', 'cortex.prefix.keep_net.blocks.0.down.weight', 'cortex.prefix.keep_net.blocks.0.n1.bias', 'cortex.prefix.keep_net.blocks.0.n1.weight', 'cortex.prefix.keep_net.blocks.0.n2.bias', 'cortex.prefix.keep_net.blocks.0.n2.weight', 'cortex.prefix.keep_net.blocks.0.out.bias', 'cortex.prefix.keep_net.blocks.0.out.weight', 'cortex.prefix.keep_net.blocks.0.qkv.bias', 'cortex.prefix.keep_net.blocks.0.qkv.weight', 'cortex.prefix.keep_net.blocks.0.up.bias', 'cortex.prefix.keep_net.blocks.0.up.weight', 'cortex.prefix.keep_net.blocks.1.down.bias', 'cortex.prefix.keep_net.blocks.1.down.weight', 'cortex.prefix.keep_net.blocks.1.n1.bias', 'cortex.prefix.keep_net.blocks.1.n1.weight', 'cortex.prefix.keep_net.blocks.1.n2.bias', 'cortex.prefix.keep_net.blocks.1.n2.weight', 'cortex.prefix.keep_net.blocks.1.out.bias', 'cortex.prefix.keep_net.blocks.1.out.weight', 'cortex.prefix.keep_net.blocks.1.qkv.bias', 'cortex.prefix.keep_net.blocks.1.qkv.weight', 'cortex.prefix.keep_net.blocks.1.up.bias', 'cortex.prefix.keep_net.blocks.1.up.weight', 'cortex.prefix.keep_net.head.bias', 'cortex.prefix.keep_net.head.weight', 'cortex.prefix.keep_net.inp.bias', 'cortex.prefix.keep_net.inp.weight', 'cortex.prefix.keep_net.norm.bias', 'cortex.prefix.keep_net.norm.weight', 'cortex.prefix.keep_net.start', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 22 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-fb/checkpoint_48558/chkpt.pt: 31 missing / 0 unexpected keys
+40 candidates (forecast pick e2), text weight 0.03; 600 choosing + 600 reporting stories
+[choose 4/600] 36s
+[choose 8/600] 72s
+[choose 12/600] 106s
+[choose 15/600] 132s
+[choose 19/600] 168s
+[choose 22/600] 194s
+[choose 26/600] 228s
+[choose 30/600] 263s
+[choose 34/600] 298s
+[choose 37/600] 325s
+[choose 41/600] 361s
+[choose 45/600] 395s
+[choose 49/600] 429s
+[choose 53/600] 463s
+[choose 57/600] 498s
+[choose 61/600] 532s
+[choose 64/600] 557s
+[choose 68/600] 592s
+[choose 72/600] 626s
+[choose 75/600] 652s
+[choose 79/600] 686s
+[choose 83/600] 720s
+[choose 86/600] 746s
+[choose 90/600] 780s
+[choose 94/600] 814s
+[choose 98/600] 848s
+[choose 101/600] 874s
+[choose 105/600] 908s
+[choose 108/600] 934s
+[choose 112/600] 967s
+[choose 116/600] 1001s
+[choose 119/600] 1027s
+[choose 123/600] 1061s
+[choose 126/600] 1087s
+[choose 129/600] 1113s
+[choose 133/600] 1147s
+[choose 137/600] 1180s
+[choose 141/600] 1214s
+[choose 145/600] 1249s
+[choose 148/600] 1274s
+[choose 150/600] 1292s
+[choose 153/600] 1317s
+[choose 156/600] 1343s
+[choose 160/600] 1377s
+[choose 164/600] 1411s
+[choose 168/600] 1445s
+[choose 171/600] 1470s
+[choose 175/600] 1504s
+[choose 179/600] 1538s
+[choose 183/600] 1572s
+[choose 187/600] 1607s
+[choose 191/600] 1642s
+[choose 194/600] 1667s
+[choose 197/600] 1693s
+[choose 200/600] 1719s
+[choose 204/600] 1753s
+[choose 207/600] 1779s
+[choose 211/600] 1813s
+[choose 215/600] 1848s
+[choose 218/600] 1873s
+[choose 221/600] 1899s
+[choose 225/600] 1933s
+[choose 229/600] 1966s
+[choose 233/600] 2000s
+[choose 237/600] 2034s
+[choose 240/600] 2060s
+[choose 242/600] 2078s
+[choose 244/600] 2096s
+[choose 248/600] 2130s
+[choose 252/600] 2164s
+[choose 256/600] 2199s
+[choose 259/600] 2225s
+[choose 263/600] 2258s
+[choose 266/600] 2284s
+[choose 270/600] 2317s
+[choose 273/600] 2343s
+[choose 277/600] 2377s
+[choose 281/600] 2411s
+[choose 285/600] 2445s
+[choose 288/600] 2470s
+[choose 292/600] 2504s
+[choose 296/600] 2538s
+[choose 298/600] 2556s
+[choose 302/600] 2590s
+[choose 306/600] 2624s
+[choose 309/600] 2649s
+[choose 312/600] 2675s
+[choose 316/600] 2709s
+[choose 320/600] 2743s
+[choose 324/600] 2777s
+[choose 327/600] 2802s
+[choose 330/600] 2828s
+[choose 332/600] 2846s
+[choose 335/600] 2871s
+[choose 339/600] 2905s
+[choose 343/600] 2939s
+[choose 347/600] 2973s
+[choose 351/600] 3006s
+[choose 354/600] 3032s
+[choose 358/600] 3066s
+[choose 362/600] 3100s
+[choose 366/600] 3134s
+[choose 370/600] 3168s
+[choose 374/600] 3201s
+[choose 378/600] 3235s
+[choose 382/600] 3269s
+[choose 386/600] 3303s
+[choose 390/600] 3337s
+[choose 393/600] 3364s
+[choose 397/600] 3399s
+[choose 401/600] 3432s
+[choose 405/600] 3466s
+[choose 409/600] 3500s
+[choose 413/600] 3534s
+[choose 417/600] 3568s
+[choose 420/600] 3594s
+[choose 424/600] 3628s
+[choose 427/600] 3653s
+[choose 431/600] 3687s
+[choose 434/600] 3713s
+[choose 438/600] 3748s
+[choose 442/600] 3782s
+[choose 446/600] 3816s
+[choose 449/600] 3842s
+[choose 453/600] 3876s
+[choose 456/600] 3902s
+[choose 460/600] 3935s
+[choose 464/600] 3969s
+[choose 467/600] 3995s
+[choose 471/600] 4029s
+[choose 475/600] 4063s
+[choose 479/600] 4097s
+[choose 483/600] 4131s
+[choose 487/600] 4165s
+[choose 490/600] 4190s
+[choose 493/600] 4216s
+[choose 497/600] 4250s
+[choose 499/600] 4268s
+[choose 503/600] 4302s
+[choose 506/600] 4328s
+[choose 509/600] 4354s
+[choose 513/600] 4388s
+[choose 516/600] 4413s
+[choose 520/600] 4448s
+[choose 524/600] 4482s
+[choose 528/600] 4516s
+[choose 532/600] 4550s
+[choose 536/600] 4583s
+[choose 540/600] 4617s
+[choose 544/600] 4651s
+choose: the start replayed over recorded writes holds 1.000 of the rows the chain held
+
+choosing half, mean objective (answer + text_weight x text, nats; lower = better):
+  e1@0.25       36.4847  (-0.0036 vs start)
+  e0            36.4882  (+0.0000 vs start)
+  e2@0.25       36.4981  (+0.0099 vs start)
+  e9@0.25       36.7097  (+0.2214 vs start)
+  e1            36.7273  (+0.2391 vs start)
+  e1@0.75       36.7342  (+0.2459 vs start)
+  e1@0.5        36.7342  (+0.2459 vs start)
+  e2@0.5        36.7451  (+0.2569 vs start)
+  e2@0.75       36.7887  (+0.3004 vs start)
+  e9@0.5        36.8470  (+0.3587 vs start)
+  e2            36.9996  (+0.5114 vs start)
+  e9@0.75       37.0639  (+0.5757 vs start)
+[report 4/600] 15s
+[report 7/600] 27s
+[report 11/600] 42s
+[report 15/600] 58s
+[report 18/600] 69s
+[report 20/600] 78s
+[report 24/600] 94s
+[report 28/600] 109s
+[report 32/600] 125s
+[report 36/600] 140s
+[report 40/600] 156s
+[report 44/600] 171s
+[report 48/600] 187s
+[report 51/600] 200s
+[report 55/600] 216s
+[report 59/600] 231s
+[report 63/600] 247s
+[report 67/600] 262s
+[report 70/600] 274s
+[report 73/600] 285s
+[report 77/600] 301s
+[report 80/600] 312s
+[report 83/600] 324s
+[report 87/600] 339s
+[report 90/600] 351s
+[report 93/600] 362s
+[report 97/600] 378s
+[report 101/600] 393s
+[report 104/600] 405s
+[report 107/600] 416s
+[report 110/600] 428s
+[report 114/600] 443s
+[report 117/600] 454s
+[report 121/600] 470s
+[report 124/600] 481s
+[report 128/600] 497s
+[report 131/600] 508s
+[report 135/600] 524s
+[report 139/600] 539s
+[report 143/600] 555s
+[report 147/600] 570s
+[report 151/600] 585s
+[report 155/600] 601s
+[report 159/600] 616s
+[report 163/600] 631s
+[report 167/600] 647s
+[report 171/600] 662s
+[report 173/600] 670s
+[report 177/600] 685s
+[report 180/600] 697s
+[report 184/600] 713s
+[report 188/600] 728s
+[report 191/600] 740s
+[report 195/600] 755s
+[report 199/600] 770s
+[report 202/600] 782s
+[report 204/600] 790s
+[report 207/600] 802s
+[report 210/600] 813s
+[report 214/600] 829s
+[report 218/600] 844s
+[report 221/600] 856s
+[report 225/600] 871s
+[report 229/600] 886s
+[report 233/600] 902s
+[report 236/600] 914s
+[report 239/600] 925s
+[report 241/600] 933s
+[report 245/600] 949s
+[report 249/600] 964s
+[report 253/600] 979s
+[report 257/600] 995s
+[report 261/600] 1010s
+[report 265/600] 1026s
+[report 269/600] 1041s
+[report 272/600] 1052s
+[report 276/600] 1068s
+[report 280/600] 1083s
+[report 284/600] 1099s
+[report 288/600] 1114s
+[report 292/600] 1129s
+[report 296/600] 1145s
+[report 300/600] 1161s
+[report 303/600] 1173s
+[report 307/600] 1188s
+[report 311/600] 1204s
+[report 315/600] 1219s
+[report 319/600] 1235s
+[report 323/600] 1251s
+[report 327/600] 1266s
+[report 329/600] 1274s
+[report 331/600] 1283s
+[report 335/600] 1298s
+[report 338/600] 1310s
+[report 342/600] 1325s
+[report 346/600] 1341s
+[report 350/600] 1356s
+[report 354/600] 1372s
+[report 358/600] 1387s
+[report 362/600] 1402s
+[report 366/600] 1417s
+[report 370/600] 1433s
+[report 374/600] 1448s
+[report 378/600] 1463s
+[report 381/600] 1475s
+[report 385/600] 1490s
+[report 388/600] 1502s
+[report 392/600] 1518s
+[report 396/600] 1533s
+[report 399/600] 1545s
+[report 403/600] 1560s
+[report 405/600] 1569s
+[report 409/600] 1584s
+[report 413/600] 1600s
+[report 417/600] 1615s
+[report 421/600] 1631s
+[report 425/600] 1647s
+[report 429/600] 1662s
+[report 432/600] 1674s
+[report 436/600] 1689s
+[report 438/600] 1698s
+[report 442/600] 1713s
+[report 446/600] 1728s
+[report 450/600] 1743s
+[report 454/600] 1759s
+[report 458/600] 1774s
+[report 461/600] 1786s
+[report 464/600] 1797s
+[report 468/600] 1813s
+[report 472/600] 1828s
+[report 476/600] 1843s
+[report 480/600] 1859s
+[report 484/600] 1874s
+[report 488/600] 1890s
+[report 492/600] 1905s
+[report 495/600] 1916s
+[report 499/600] 1932s
+[report 502/600] 1943s
+[report 506/600] 1959s
+[report 510/600] 1974s
+[report 514/600] 1990s
+[report 518/600] 2005s
+[report 522/600] 2021s
+[report 524/600] 2029s
+[report 528/600] 2044s
+[report 532/600] 2060s
+[report 536/600] 2075s
+[report 539/600] 2087s
+[report 543/600] 2102s
+[report 546/600] 2114s
+report: the start replayed over recorded writes holds 1.000 of the rows the chain held
+
+reporting half: nats against `e0` (negative = better), mean [95% CI] n
+  e1@0.25       objective +0.002 [-0.002,+0.006] n=546  text +0.003 [-0.088,+0.094] n=546  ans 0-4 +0.005 [-0.001,+0.011] n=249  ans 5-8 -0.000 [-0.002,+0.002] n=138  ans 9-16 +0.000 [-0.001,+0.002] n=130  ans 17- +0.002 [-0.002,+0.007] n=29
+  e2            objective +0.447 [+0.387,+0.506] n=546  text +15.431 [+14.342,+16.519] n=546  ans 0-4 -0.075 [-0.153,+0.003] n=249  ans 5-8 -0.015 [-0.124,+0.095] n=138  ans 9-16 +0.056 [-0.043,+0.156] n=130  ans 17- +0.154 [-0.040,+0.347] n=29
+  novel3        objective -0.111 [-0.153,-0.069] n=546  text -1.699 [-2.279,-1.118] n=546  ans 0-4 -0.081 [-0.138,-0.024] n=249  ans 5-8 -0.089 [-0.168,-0.010] n=138  ans 9-16 -0.021 [-0.100,+0.058] n=130  ans 17- +0.084 [-0.076,+0.243] n=29
+  newest        objective -0.053 [-0.103,-0.004] n=546  text -0.131 [-0.785,+0.522] n=546  ans 0-4 -0.111 [-0.177,-0.045] n=249  ans 5-8 -0.054 [-0.150,+0.043] n=138  ans 9-16 +0.021 [-0.077,+0.119] n=130  ans 17- +0.183 [-0.002,+0.367] n=29
+wrote cortex-pm/pm-babi-sel4/checkpoint_48558
+=== pm_read babi (SELECT) finished rc=0 (09:59:02) -> eval_results/pm/limbs/pm-babi-sel4 ===
+---------------------------------------
+Begin Slurm Epilog: Dec-28-2026 09:59:02
+Job ID:        17740407
+Array Job ID:  17740407_11
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=16:04:24,vmem=0,walltime=02:00:33,mem=31198804K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-03-020-11-0
+---------------------------------------
