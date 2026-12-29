@@ -81,3 +81,61 @@ You should probably TRAIN this model on a down-stream task to be able to use it 
 [2k] 200 items  (742s)
 [4k] 200 items  (1540s)
 [8k] 200 items  (2573s)
+[16k] 200 items  (4054s)
+
+== fact probe: 800 qa1 items, chance 0.167 ==
+  text_bag           acc 0.426  (n=800, majority 0.179, l2=0.001)
+  e_write            acc 0.233  (n=800, majority 0.179, l2=0.0001)
+  shuffled_e_write   acc 0.189  (n=800, majority 0.179, l2=0.1)
+  e_slot             acc 0.347  (n=800, majority 0.179, l2=0.001)
+  shuffled_e_slot    acc 0.196  (n=800, majority 0.179, l2=0.01)
+  final_e            acc 0.176  (n=800, majority 0.179, l2=0.01)
+  e_prev             acc 0.178  (n=766, majority 0.184, l2=0.01)
+  final_e_fact       acc 0.291  (n=755, majority 0.180, l2=0.1)
+  z_write            acc 0.199  (n=800, majority 0.179, l2=0.1)
+  z_slot             acc 0.321  (n=800, majority 0.179, l2=0.0001)
+  shuffled_z_slot    acc 0.203  (n=800, majority 0.179, l2=0.0001)
+  final_z            acc 0.169  (n=800, majority 0.179, l2=0.01)
+  z_prev             acc 0.164  (n=766, majority 0.184, l2=0.1)
+  final_z_fact       acc 0.231  (n=710, majority 0.179, l2=0.001)
+  survival e: provenance valid=True (min cos 1.0000)
+     dist    1: 15.8/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 5.4/16 fact rows left, any 0.94  (n=328)
+     dist  5-8: 5.2/16 fact rows left, any 0.93  (n=177)
+     dist   9+: 2.9/16 fact rows left, any 0.91  (n=139)
+  survival z: provenance valid=True (min cos 1.0000)
+     dist    1: 14.6/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 8.0/16 fact rows left, any 0.98  (n=328)
+     dist  5-8: 4.5/16 fact rows left, any 0.88  (n=177)
+     dist   9+: 1.7/16 fact rows left, any 0.55  (n=139)
+  own - nocarry gold margin -0.009 [-0.086, +0.068] (negative = the carry helps)
+  swap e    shift +0.733 [+0.640, +0.828]  picks donor 0.310 (own carry 0.134)
+  swap z    shift +0.017 [+0.007, +0.027]  picks donor 0.131 (own carry 0.134)
+  swap both shift +0.737 [+0.644, +0.832]  picks donor 0.311 (own carry 0.134)
+  skipped: {'fact_in_window': 182, 'fact_straddles_chunk': 12}
+
+== oracle retention: 800 items with a donor and the fact in the window (no-fact-row items included), W=16 ==
+  R = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]; K = fact rows per channel the question reads
+  own    all: +0.27 [+0.23,+0.31] top1 0.31 (n=800)   1: +0.39 [+0.31,+0.48] top1 0.42 (n=156)   2-4: +0.21 [+0.14,+0.27] top1 0.24 (n=328)   5-8: +0.24 [+0.14,+0.32] top1 0.31 (n=177)   9+: +0.32 [+0.23,+0.40] top1 0.38 (n=139)
+  K=16   all: +0.31 [+0.27,+0.35] top1 0.34 (n=800)   1: +0.39 [+0.30,+0.47] top1 0.42 (n=156)   2-4: +0.27 [+0.20,+0.33] top1 0.28 (n=328)   5-8: +0.29 [+0.20,+0.37] top1 0.35 (n=177)   9+: +0.35 [+0.26,+0.43] top1 0.38 (n=139)
+  far    R_W(5-8) / R_W(1) = 0.75 [0.49, 1.07]
+  quorum R_4(1) / R_W(1) = n/a
+  restores that evicted an earlier move of the same person: {'16': 0.2525}
+  skips: {}
+  READING (pre-registered 2026-12-05, {'RESTORE_KEEP': 0.8, 'RESTORE_AGE': 0.5, 'QUORUM_K': 4, 'QUORUM_FRAC': 0.5}):
+    MIXED: far 0.75 -- survival explains part of the far failure; QUORUM n/a
+-> eval_results/pm/limbs/pm-babi-sel4/far  (6903s)
+=== pm_read babi (far) finished rc=0 (14:04:55) -> eval_results/pm/limbs/pm-babi-sel4/far ===
+---------------------------------------
+Begin Slurm Epilog: Dec-28-2026 14:04:56
+Job ID:        17740408
+Array Job ID:  17740408_11
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=15:23:52,vmem=0,walltime=01:55:29,mem=22880916K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-02-012-2-0
+---------------------------------------
