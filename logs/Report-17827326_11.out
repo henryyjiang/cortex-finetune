@@ -1,0 +1,255 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-29-2026 04:47:37
+Job ID:    17827326
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+
+CondaError: Run 'conda init' before 'conda deactivate'
+
+    v2capwarm: gated_v2 and E cap 82.0 confirmed against its diag
+=== pm_read | babi | cortex-pm/pm-babi-share0/checkpoint_50558 -> eval_results/pm/limbs/pm-babi-share0 ===
+    commit: c808a88
+
+--- [babi] val NLL fwedu  (04:47:41)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.62s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:01<00:00,  1.36it/s]Loading checkpoint shards: 100%|██████████| 2/2 [00:01<00:00,  1.15it/s]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-share0/checkpoint_50558/chkpt.pt: 0 missing / 0 unexpected keys
+[val_nll] memory=yes  carry=threaded
+  50 samples
+  100 samples
+  150 samples
+  200 samples
+  250 samples
+  300 samples
+  350 samples
+  400 samples
+
+=== val NLL | pm-babi-share0/fwedu ===
+    pack data/fineweb_edu_olmo_val_len4096   400 rows   T=8  n_chunks=8
+    window               NLL                  95% CI
+    all               2.5611        [2.5342, 2.5878]
+    chunk1 (no carry)    2.6935        [2.6525, 2.7363]
+    chunks 2+         2.5422        [2.5142, 2.5693]
+    per chunk: 1:2.694  2:2.545  3:2.521  4:2.538  5:2.552  6:2.577  7:2.544  8:2.518
+    chance margin 8.955 nats (mean 2.561 vs ln(vocab) 11.516)
+
+    NOTE a lower NLL here does NOT attribute the gain to the carry's CONTENTS -- extra columns are free capacity, which is what X_off measures.  Pair this with evals/eval_carry_2x2.py.
+    wrote eval_results/pm/limbs/pm-babi-share0/val_nll_fwedu.json
+
+--- [babi] val NLL pg19  (05:01:41)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 179.81it/s]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-share0/checkpoint_50558/chkpt.pt: 0 missing / 0 unexpected keys
+[val_nll] memory=yes  carry=threaded
+  50 samples
+  100 samples
+  150 samples
+  200 samples
+  250 samples
+  300 samples
+  350 samples
+  400 samples
+
+=== val NLL | pm-babi-share0/pg19 ===
+    pack data/pg19_olmo_validation_len4096_strided   400 rows   T=8  n_chunks=8
+    window               NLL                  95% CI
+    all               2.8159        [2.7674, 2.8674]
+    chunk1 (no carry)    2.9210        [2.8610, 2.9819]
+    chunks 2+         2.8009        [2.7486, 2.8524]
+    per chunk: 1:2.921  2:2.814  3:2.748  4:2.775  5:2.786  6:2.828  7:2.844  8:2.812
+    chance margin 8.701 nats (mean 2.816 vs ln(vocab) 11.516)
+
+    NOTE a lower NLL here does NOT attribute the gain to the carry's CONTENTS -- extra columns are free capacity, which is what X_off measures.  Pair this with evals/eval_carry_2x2.py.
+    wrote eval_results/pm/limbs/pm-babi-share0/val_nll_pg19.json
+
+--- [babi] fact probe in the buffer (as the limb trained), qa1 2k-16k (8 x 512, T 8)  (05:09:46)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 186.79it/s]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-share0/checkpoint_50558/chkpt.pt: 0 missing / 0 unexpected keys
+[arm] PrefixGatedBufferV2 n_vec=16 n_slots=64 dual=True hidden=2048
+[restore veto] re-put kept fact row vs stored carry: {'e': 2.442961601900606e-07, 'z': 2.442961601900606e-07}
+[2k] 200 items  (466s)
+[4k] 200 items  (1243s)
+[8k] 200 items  (2284s)
+[16k] 200 items  (3795s)
+
+== fact probe: 800 qa1 items, chance 0.167 ==
+  text_bag           acc 0.426  (n=800, majority 0.179, l2=0.001)
+  e_write            acc 0.425  (n=800, majority 0.179, l2=0.1)
+  shuffled_e_write   acc 0.170  (n=800, majority 0.179, l2=0.1)
+  e_slot             acc 0.556  (n=800, majority 0.179, l2=0.0001)
+  shuffled_e_slot    acc 0.200  (n=800, majority 0.179, l2=0.001)
+  final_e            acc 0.163  (n=800, majority 0.179, l2=0.0001)
+  e_prev             acc 0.175  (n=766, majority 0.184, l2=0.1)
+  final_e_fact       acc 0.267  (n=693, majority 0.183, l2=0.01)
+  z_write            acc 0.323  (n=800, majority 0.179, l2=0.0001)
+  z_slot             acc 0.576  (n=800, majority 0.179, l2=0.1)
+  shuffled_z_slot    acc 0.209  (n=800, majority 0.179, l2=0.01)
+  final_z            acc 0.176  (n=800, majority 0.179, l2=0.01)
+  z_prev             acc 0.161  (n=766, majority 0.184, l2=0.01)
+  final_z_fact       acc 0.309  (n=689, majority 0.180, l2=0.1)
+  survival e: provenance valid=True (min cos 1.0000)
+     dist    1: 15.6/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 11.5/16 fact rows left, any 1.00  (n=328)
+     dist  5-8: 3.2/16 fact rows left, any 0.88  (n=177)
+     dist   9+: 0.7/16 fact rows left, any 0.38  (n=139)
+  survival z: provenance valid=True (min cos 1.0000)
+     dist    1: 15.6/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 11.2/16 fact rows left, any 1.00  (n=328)
+     dist  5-8: 3.5/16 fact rows left, any 0.87  (n=177)
+     dist   9+: 0.9/16 fact rows left, any 0.37  (n=139)
+  own - nocarry gold margin -0.278 [-0.350, -0.204] (negative = the carry helps)
+  swap e    shift +0.913 [+0.826, +1.001]  picks donor 0.299 (own carry 0.117)
+  swap z    shift +0.073 [+0.058, +0.087]  picks donor 0.122 (own carry 0.117)
+  swap both shift +0.918 [+0.829, +1.006]  picks donor 0.291 (own carry 0.117)
+  skipped: {'fact_in_window': 182, 'fact_straddles_chunk': 12}
+
+== oracle retention: 800 items with a donor and the fact in the window (no-fact-row items included), W=16 ==
+  R = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]; K = fact rows per channel the question reads
+  own    all: +0.29 [+0.26,+0.32] top1 0.34 (n=800)   1: +0.58 [+0.51,+0.63] top1 0.60 (n=156)   2-4: +0.37 [+0.32,+0.42] top1 0.34 (n=328)   5-8: +0.11 [+0.05,+0.17] top1 0.22 (n=177)   9+: +0.05 [-0.01,+0.11] top1 0.16 (n=139)
+  K=16   all: +0.55 [+0.52,+0.57] top1 0.51 (n=800)   1: +0.57 [+0.51,+0.63] top1 0.60 (n=156)   2-4: +0.52 [+0.47,+0.56] top1 0.44 (n=328)   5-8: +0.58 [+0.53,+0.64] top1 0.54 (n=177)   9+: +0.54 [+0.48,+0.59] top1 0.53 (n=139)
+  far    R_W(5-8) / R_W(1) = 1.01 [0.88, 1.16]
+  quorum R_4(1) / R_W(1) = n/a
+  restores that evicted an earlier move of the same person: {'16': 0.25125}
+  skips: {}
+  READING (pre-registered 2026-12-05, {'RESTORE_KEEP': 0.8, 'RESTORE_AGE': 0.5, 'QUORUM_K': 4, 'QUORUM_FRAC': 0.5}):
+    RETENTION: far 1.01 >= 0.8 -- with its rows back a 5-8 fact is read about as well as a d=1 fact; the far failure is survival -> a horizon limb; QUORUM n/a
+-> eval_results/pm/limbs/pm-babi-share0/far  (7519s)
+=== pm_read babi (far) finished rc=0 (07:15:12) -> eval_results/pm/limbs/pm-babi-share0/far ===
+---------------------------------------
+Begin Slurm Epilog: Dec-29-2026 07:15:22
+Job ID:        17827326
+Array Job ID:  17827326_11
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=19:41:28,vmem=0,walltime=02:27:41,mem=31875940K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-02-012-9-0
+---------------------------------------

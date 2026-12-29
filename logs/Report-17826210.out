@@ -1,0 +1,49 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-28-2026 21:22:14
+Job ID:    17826210
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  relabel
+Partition: cpu-small
+QOS:       inferno
+---------------------------------------
+
+CondaError: Run 'conda init' before 'conda deactivate'
+
+    commit: c808a88
+wrote  eval_results/pm/limbs/pm-babi/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-babi_ctrl/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-babi_rowdrop-p50/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-babi_rowdrop-p80/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-babi_xb/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-both/babilong/records.jsonl: geometry 512x8, 3000 records, in window 1782 -> 492 (1290 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-v2capwarm/babilong/records.jsonl: geometry 512x8, 3000 records, in window 1782 -> 492 (1290 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-v2capwarm-b025/babilong/records.jsonl: geometry 512x8, 3000 records, in window 1782 -> 492 (1290 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-v2capwarm-b025ind/babilong/records.jsonl: geometry 512x8, 3000 records, in window 1782 -> 492 (1290 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-v2capwarm-long/babilong/records.jsonl: geometry 512x8, 3000 records, in window 1782 -> 492 (1290 were only in the suffix)
+wrote  eval_results/pm/limbs/pm-v2capwarm-long/babilong_qa3/records.jsonl: geometry 512x8, 1500 records, in window 1103 -> 384 (719 were only in the suffix)
+wrote  eval_results/longcontext_5b-final/c-chunked-T8-nc8-sl512/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/longcontext_5b-final/cortex-final-T8-nc8-sl512/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/longcontext_b2-power/retro-b2-acc32-cc8-mr8-T16-nc8-sl512/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/longcontext_b2-power/retro-b2-acc32-cc8-mr8-T16-nc8-sl512-nocarry/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/longcontext_b2-power/retro-b2-acc32-cc8-mr8-T32-nc8-sl512/babilong-qa1/records.jsonl: geometry 512x8, 1500 records, in window 1094 -> 252 (842 were only in the suffix)
+wrote  eval_results/longcontext_b2-power/retro-b2-acc32-cc8-mr8-T32-nc8-sl512/babilong-qa2/records.jsonl: geometry 512x8, 1500 records, in window 688 -> 240 (448 were only in the suffix)
+wrote  eval_results/longcontext_b2-power/retro-b2-acc32-cc8-mr8-T32-nc8-sl512/babilong-qa3/records.jsonl: geometry 512x8, 1500 records, in window 1103 -> 384 (719 were only in the suffix)
+wrote  eval_results/longcontext_b2-power/retro-b2-acc32-cc8-mr8-T32-nc8-sl512-nocarry/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/longcontext_b2-power/retro-b2-acc32-cc8-mr8-T8-nc8-sl512/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+wrote  eval_results/longcontext_b2-power/retro-b2-acc32-cc8-mr8-T8-nc8-sl512-nocarry/babilong/records.jsonl: geometry 512x8, 4500 records, in window 2885 -> 876 (2009 were only in the suffix)
+FAIL   eval_results/longcontext_b2-power/retro-b2-acc32-cc8-mr8-T8-nc8-sl512-nocarry-blank/babilong/records.jsonl: no geometry reproduces n_prime_chunks and the old flag on every record
+22 files, 1 not relabelled
+=== relabel finished rc=1 (22:09:24) ===
+---------------------------------------
+Begin Slurm Epilog: Dec-28-2026 22:09:24
+Job ID:        17826210
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      relabel
+Resources:     cpu=4,mem=32G,node=1
+Rsrc Used:     cput=03:08:44,vmem=0,walltime=00:47:11,mem=3127668K,energy_used=0
+Partition:     cpu-small
+QOS:           inferno
+Nodes:         atl1-1-02-005-5-1
+---------------------------------------
