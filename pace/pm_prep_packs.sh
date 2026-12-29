@@ -198,4 +198,26 @@ fi
 python tools/check_pack.py --data "$SPAN_OUT" --steps 2000 --batch_size 4
 python tools/check_babi_pack.py --data "$SPAN_OUT" --tokenizer "$TOK" --span 4 \
     --expect_stale 0.75 --tasks qa1,qa2 || exit 1
+
+# BABISHARE  data/pg19fw50_babishare{100,25,0}_train_len4096  (2026-12-28, the
+#        bAbI-mix text-cost test, pm_limbs FROM_FB=1 BABI_SHARE=100|25|0; read
+#        tools/read_last_tests.py Q14).  babi's recipe (qa1/qa2, no far or stale
+#        draw) on mix rows 65,000-80,999 (past the selector's ~64,800; text no
+#        pack and no read-out used), seed 79 for all three.  The row's first draw
+#        decides augmented-or-plain, so the 25% pack's stories are the 100% pack's
+#        on the same rows, and every plain row is the 0% pack's row token for token.
+for SHARE in 100 25 0; do
+    SHARE_OUT=data/pg19fw50_babishare${SHARE}_train_len4096
+    FRAC=$(python -c "print($SHARE / 100)")
+    if [ -d "$SHARE_OUT" ]; then
+        echo "exists, skipping: $SHARE_OUT"
+    else
+        python tools/prepare_recall_mix.py --data "$MIX" --tokenizer "$TOK" \
+            --out "$SHARE_OUT" --start_row 65000 --max_rows 16000 --format babi --frac "$FRAC" \
+            --n_chunks 8 --seed 79
+    fi
+    python tools/check_pack.py --data "$SHARE_OUT" --steps 2000 --batch_size 4
+    python tools/check_babi_pack.py --data "$SHARE_OUT" --tokenizer "$TOK" \
+        --expect_frac "$FRAC" --tasks qa1,qa2 || exit 1
+done
 echo "packs ready."

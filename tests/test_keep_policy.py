@@ -451,3 +451,89 @@ def test_select_main_runs_end_to_end_on_a_stub_model(tmp_path, monkeypatch):
     if rc == 0:
         saved = torch.load(tmp_path / "sel" / "checkpoint_1" / "chkpt.pt", weights_only=False)
         assert saved["keep_select"]["chosen"] != "e0" and any(k.startswith(fit.PRE + "keep_net.") for k in saved["model"])
+
+
+# ---- policy gradient (2026-12-28, the last eviction test) ------------------
+
+def test_plackett_luce_top_k_probabilities_sum_to_one():
+    import itertools
+    import pg_keep_policy as pg
+    z = torch.tensor([[0.3, -1.0, 2.0, 0.5]])
+    for K in (1, 2, 3):
+        tot = sum(float(pg.pl_logp(z, torch.tensor([list(p) + [i for i in range(4) if i not in p]]), K).exp())
+                  for p in itertools.permutations(range(4), K))
+        assert tot == pytest.approx(1.0, abs=1e-5)
+
+
+def test_sampled_unroll_keeps_k_rows_and_its_log_prob_has_grad():
+    import pg_keep_policy as pg
+    buf = _buf(carries_latent=False).float()
+    rows = torch.randn(3, 6 * W, D, generator=torch.Generator().manual_seed(1))
+    gen = torch.Generator().manual_seed(2)
+    ids, logp = pg.sample_unroll(buf, rows, 0.5, gen)
+    assert ids.shape == (3, K) and bool((ids.diff(1) > 0).all())          # write order, distinct
+    assert logp.shape == (3,) and logp.requires_grad and bool((logp < 0).all())
+    logp.sum().backward()
+    assert buf.keep_net.start.grad is not None
+    # a cold policy (tau -> 0) draws the greedy set
+    cold = pg.sample_unroll(buf, rows, 1e-4, gen)[0]
+    assert torch.equal(cold, fit.unroll(buf, rows)[0])
+
+
+def test_advantage_is_leave_one_out_and_zero_on_ties():
+    import pg_keep_policy as pg
+    obj = torch.tensor([[1.0, 2.0, 3.0], [5.0, 5.0, 5.0]])
+    adv = pg.advantages(obj)
+    assert adv[0, 0] > 0 > adv[0, 2] and torch.allclose(adv[1], torch.zeros(3))
+    assert torch.equal(pg.advantages(torch.ones(2, 3)), torch.zeros(2, 3))
+
+
+def test_pg_main_writes_snapshots_the_selector_reads(tmp_path, monkeypatch):
+    import types
+    import datasets
+    import model_utils
+    import pg_keep_policy as pg
+    import prepare_recall_mix
+    import select_keep_policy as sel
+    import transformers
+    V, L, N = 50, 16, 6
+    torch.manual_seed(3)
+
+    class Stub(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.prefix = _buf(carries_latent=False)
+            self.cortex = types.SimpleNamespace(prefix=self.prefix, _store_e=lambda c: c)
+            self.emb, self.head = torch.nn.Embedding(V, D), torch.nn.Linear(D, V)
+
+        def forward(self, input_ids, num_steps=None, m_cross_in=None, return_m_cross=False, **kw):
+            h = self.emb(input_ids)
+            if return_m_cross:
+                new = h.view(h.shape[0], W, -1, D).mean(2)
+                return types.SimpleNamespace(m_cross=self.cortex.prefix.merge(m_cross_in, new))
+            return types.SimpleNamespace(logits=self.head(h + m_cross_in.float().mean(1, keepdim=True)))
+
+    model = Stub()
+    monkeypatch.setattr(model_utils, "load_checkpoint", lambda *a, **k: (model.to(a[4]), None))
+    monkeypatch.setattr(model_utils, "_unwrap", lambda m: m)
+    monkeypatch.setattr(datasets, "load_from_disk", lambda p: [{"input_ids": [0] * 4097}] * 61000)
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **k: None)
+    monkeypatch.setattr(pg, "story_rows", lambda ds, i, n: (lambda r: [r.randrange(V) for _ in range(n)])(random.Random(i)))
+    monkeypatch.setattr(prepare_recall_mix, "babi_row", lambda base, rng, *a, **k: (
+        base, {"distance": rng.randrange(N), "task": "qa1", "answer_len": 2, "probe_len": 4}))
+    argv = ["--model_name", "x", "--checkpoint", "ck", "--out_run", str(tmp_path / "pg"), "--data", "x",
+            "--stories", "8", "--batch", "2", "--samples", "3", "--save_every", "2", "--lr", "1e-2",
+            "--chunks", str(N), "--seq_len", str(L)]
+    assert pg.main(argv) == 0
+    blob = torch.load(tmp_path / "pg" / "epochs.pt", weights_only=False)
+    eps = blob["epochs"]
+    assert [e["epoch"] for e in eps] == [0, 1, 2] and eps[0]["pred"] == 0.0 and blob["text_weight"] == 0.03
+    start = {"keep_net." + k: v for k, v in model.prefix.keep_net.state_dict().items()}
+    assert all(torch.equal(eps[0]["state"][k], start[k].cpu()) for k in eps[0]["state"])   # snapshot 0 = start
+    assert any(not torch.equal(eps[-1]["state"][k], eps[0]["state"][k]) for k in eps[0]["state"])
+    assert torch.equal(model.prefix.keep_net.start.detach().cpu(), torch.tensor([1.0, 0.2]))   # chain untouched
+    log = json.loads((tmp_path / "pg" / "pg_log.json").read_text())
+    assert len(log["updates"]) == 4 and log["replay_faithful"] == 1.0
+    assert set(sel.candidates(blob, 1, [0.5])) == {"e0", "e1", "e2", f"e{max(eps[1:], key=lambda e: e['pred'])['epoch']}@0.5"}
+    with pytest.raises(SystemExit, match="already written"):
+        pg.main(argv)

@@ -14,7 +14,7 @@ is >= the forced share).
       --tokenizer ckpts/olmo-retrofit-cortex --expect_far 0.5 --expect_stale 0.75
 Exit 1 when a pre-set expectation misses: replay disagrees on > 2% of the rows that end in a question,
 far off by > 0.05, stale (qa1) under the forced share - 0.05, or the tasks
-seen are not --tasks.
+seen are not --tasks, or (--expect_frac) the share of rows asking is off by > 0.05.
 """
 from __future__ import annotations
 
@@ -89,15 +89,20 @@ def summarize(metas: list) -> dict:
     asked = [m for m in metas if m["task"] is not None]
     q1 = [m for m in ok if m["task"] == "qa1"]
     tasks = collections.Counter(m["task"] for m in metas)
-    return {"n": n, "ok": len(ok) / max(len(asked), 1),
+    return {"n": n, "ok": len(ok) / max(len(asked), 1), "asked": len(asked) / max(n, 1),
             "tasks": {t: c / max(n, 1) for t, c in sorted(tasks.items(), key=lambda kv: str(kv[0]))},
             "far": sum(m["far"] for m in ok) / max(len(ok), 1),
             "stale_qa1": sum(m["stale"] for m in q1) / max(len(q1), 1) if q1 else None,
             "distance": dict(sorted(collections.Counter(m["distance"] for m in ok).items()))}
 
 
-def verdict(s: dict, expect_far=None, expect_stale=None, tasks=None, tol: float = 0.05) -> list:
+def verdict(s: dict, expect_far=None, expect_stale=None, tasks=None, tol: float = 0.05,
+            expect_frac=None) -> list:
     fails = []
+    if expect_frac is not None and abs(s["asked"] - expect_frac) > tol:
+        fails.append(f"{s['asked']:.3f} of rows end in a question, expected --frac {expect_frac} +- {tol}")
+    if expect_frac == 0:
+        return fails                                    # a text-only twin: nothing to replay
     if s["ok"] < 0.98:
         fails.append(f"replay matches the row's answer on {s['ok']:.3f} of rows (< 0.98)")
     if expect_far is not None and abs(s["far"] - expect_far) > tol:
@@ -108,9 +113,10 @@ def verdict(s: dict, expect_far=None, expect_stale=None, tasks=None, tol: float 
         seen = {t for t in s["tasks"] if t is not None}
         if seen != set(tasks):
             fails.append(f"tasks {sorted(seen)}, expected {sorted(tasks)}")
-        for t in tasks:
-            if abs(s["tasks"].get(t, 0.0) - 1 / len(tasks)) > tol:
-                fails.append(f"{t} share {s['tasks'].get(t, 0.0):.3f}, expected {1 / len(tasks):.3f} +- {tol}")
+        for t in tasks:                                 # among the rows that ask (frac < 1 leaves text rows)
+            got = s["tasks"].get(t, 0.0) / max(s["asked"], 1e-9)
+            if abs(got - 1 / len(tasks)) > tol:
+                fails.append(f"{t} share of asked rows {got:.3f}, expected {1 / len(tasks):.3f} +- {tol}")
     return fails
 
 
@@ -124,6 +130,7 @@ def main() -> int:
     ap.add_argument("--expect_far", type=float)
     ap.add_argument("--expect_stale", type=float, help="the forced stale share of qa1 rows")
     ap.add_argument("--tasks", help="comma list: exactly these tasks, near-uniform")
+    ap.add_argument("--expect_frac", type=float, help="the pack's --frac: share of rows that end in a question")
     a = ap.parse_args()
     from datasets import load_from_disk
     from transformers import AutoTokenizer
@@ -136,10 +143,12 @@ def main() -> int:
                             tok, a.n_chunks * a.span) for i in idx])
     print(f"{a.data}: {s['n']} stories of {a.span} row(s) read, replay ok {s['ok']:.3f}")
     print("  tasks   " + "  ".join(f"{t} {v:.3f}" for t, v in s["tasks"].items()))
+    print(f"  asked   {s['asked']:.3f}   (rows that end in a question)")
     print(f"  far     {s['far']:.3f}   (every fact >= {FAR_D} chunks back)")
     print(f"  stale   {s['stale_qa1']}   (qa1 rows with an earlier move elsewhere)")
     print("  support distance " + "  ".join(f"d{d} {c}" for d, c in s["distance"].items()))
-    fails = verdict(s, a.expect_far, a.expect_stale, a.tasks.split(",") if a.tasks else None)
+    fails = verdict(s, a.expect_far, a.expect_stale, a.tasks.split(",") if a.tasks else None,
+                    expect_frac=a.expect_frac)
     for f in fails:
         print("  FAIL " + f)
     print("  PACK CHECK " + ("FAILED" if fails else "PASSED"))

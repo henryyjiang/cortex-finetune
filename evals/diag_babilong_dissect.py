@@ -135,7 +135,7 @@ from model_utils import (  # noqa: E402
 )
 from eval_babilong import (  # noqa: E402
     build_suffix, collect_candidates, contains_answer, load_bucket,
-    split_context,
+    IN_WINDOW_RULE, split_context, story_in_window,
 )
 
 CONDITIONS = ("normal", "nocarry", "teleport", "teleport_donor",
@@ -646,9 +646,11 @@ def prepare_item(tok, task: str, cfg: str, row_idx: int, ex: dict,
             "n_prime_chunks": geom.n_prime, "window": geom.win,
             "n_ctx_tokens": geom.n_ctx, "n_sfx_tokens": geom.n_sfx,
             "story_tokens_in_window": geom.story_in_final,
-            # the benchmark's own stratum, and why it misleads: the demos in
-            # the suffix name rooms too
-            "gold_in_final_window": bool(contains_answer(final_text, answer)),
+            # the benchmark's stratum, story part only since 2026-12-28; the
+            # old whole-window flag (the demos name rooms too) kept to pair old records
+            "gold_in_final_window": bool(contains_answer(
+                story_in_window(tok, final_ids, len(sfx_ids)), answer)),
+            "gold_in_window_incl_suffix": bool(contains_answer(final_text, answer)),
             "gold_in_suffix": bool(contains_answer(suffix, answer))}
 
     entity = parse_question(task, question)
@@ -854,8 +856,11 @@ def check_structure(item: dict, bench: Optional[dict], cands) -> None:
     if int(bench.get("n_prime_chunks", -1)) != item["n_prime_chunks"]:
         bad.append(f"n_prime_chunks bench={bench.get('n_prime_chunks')} "
                    f"here={item['n_prime_chunks']}")
+    # records written before the story-only rule hold the whole-window flag
+    mine = "gold_in_final_window" if bench.get("in_window_rule") == IN_WINDOW_RULE \
+        else "gold_in_window_incl_suffix"
     if "gold_in_final_window" in bench and \
-            bool(bench["gold_in_final_window"]) != item["gold_in_final_window"]:
+            bool(bench["gold_in_final_window"]) != item[mine]:
         bad.append("gold_in_final_window differs")
     if bench.get("candidates") and list(bench["candidates"]) != list(cands):
         bad.append(f"candidate set differs: {bench['candidates']} vs {cands}")

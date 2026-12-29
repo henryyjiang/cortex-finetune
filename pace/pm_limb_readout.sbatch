@@ -518,6 +518,25 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     # tools/stage1_reading.py Q11.
     #   sbatch --array=11 -t 6:00:00 --export=ALL,FAR=1,RUN_SUFFIX=-far,STOP_BABI=50558 pace/pm_limb_readout.sbatch
     #   (and RUN_SUFFIX=-farnovel, -farage)
+    # TEXTCOST=1 (2026-12-28, retrain blocker 3): the bAbI-share limbs (pm_limbs
+    # FROM_FB=1 BABI_SHARE=100|25|0).  PG-19 and FineWeb-Edu val NLL (the same 400
+    # rows on every limb, so they pair) into $RES/val_nll_*.json, then the FAR
+    # probe into $RES/far for recall.  Read: tools/read_last_tests.py Q14.
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,TEXTCOST=1,RUN_SUFFIX=-share25,STOP_BABI=50558 pace/pm_limb_readout.sbatch
+    #   (and RUN_SUFFIX=-share100, -share0)
+    if [ "${TEXTCOST:-}" = "1" ]; then
+        [ -n "$IS_BABI" ] || { echo "TEXTCOST=1 is for the memory limbs (--array=11)"; exit 1; }
+        [ -z "${NOVEL:-}" ] || { echo "TEXTCOST=1 reads the limb in its own buffer: not with NOVEL=1"; exit 1; }
+        for PAIR in "fwedu:$FWEDU_VAL" "pg19:$PG19_VAL"; do
+            KEY=${PAIR%%:*}; DATA=${PAIR#*:}
+            step "val NLL $KEY"
+            python evals/eval_val_nll.py --model_name "$MODEL" --checkpoint "$CKPT" \
+                --data "$DATA" $SETS --n_chunks 8 --T "$T" --max_examples 400 \
+                --boot 2000 --dtype float32 --expect_memory --label "pm-$LIMB${RUN_SUFFIX:-}/$KEY" \
+                --out "$RES/val_nll_$KEY.json" || RC_ALL=$?
+        done
+        FAR=1
+    fi
     if [ "${NOVEL:-}" = "1" ] || [ "${FAR:-}" = "1" ]; then
         [ -n "$IS_BABI" ] || { echo "NOVEL=1 / FAR=1 are for the memory limbs (--array=11,13-16)"; exit 1; }
         [ "${NOVEL:-}" = "1" ] && [ "${FAR:-}" = "1" ] && { echo "NOVEL=1 and FAR=1: one read-out per job"; exit 1; }
@@ -579,6 +598,33 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
     #   sbatch --array=11 -t 10:00:00 --export=ALL,ROWVALUE=1,RUN_SUFFIX=-fb,FIT_OUT=pm-babi-fit4,SAVE_EPOCHS=1,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     #   sbatch --array=11 -t 6:00:00 --export=ALL,SELECT=1,RUN_SUFFIX=-fb,EPOCHS_RUN=pm-babi-fit4,SEL_OUT=pm-babi-sel4,STOP_BABI=48558 pace/pm_limb_readout.sbatch
     #   sbatch --array=11 -t 6:00:00 --export=ALL,FAR=1,RUN_SUFFIX=-sel4,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    # PG=1 (2026-12-28, the last eviction test; Henry: policy gradient as a final
+    # test before marking off far recall).  The model frozen; evals/pg_keep_policy.py
+    # tunes the keep net from the untrained start by REINFORCE on real forwards
+    # (step 4's objective, answer + 0.03 x text), on stories over mix rows 48,000-
+    # 59,999, and writes snapshots to cortex-pm/$PG_OUT/epochs.pt.  Then SELECT=1
+    # chooses among them on fresh stories (60,000+), then FAR=1.  PRE-REGISTERED:
+    # tools/read_last_tests.py Q13 (pooled 2+ vs keep_start/, lower CI > 0, d=1 guard).
+    #   sbatch --array=11 -t 8:00:00 --export=ALL,PG=1,RUN_SUFFIX=-fb,PG_OUT=pm-babi-pg,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,SELECT=1,RUN_SUFFIX=-fb,EPOCHS_RUN=pm-babi-pg,SEL_OUT=pm-babi-pgsel,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,FAR=1,RUN_SUFFIX=-pgsel,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    if [ "${PG:-}" = "1" ]; then
+        { [ "$LIMB" = "babi" ] && [ "${RUN_SUFFIX:-}" = "-fb" ]; } || {
+            echo "PG=1 runs on the parent pm-babi-fb (--array=11, RUN_SUFFIX=-fb)"; exit 1; }
+        [ -n "${PG_OUT:-}" ] || { echo "PG=1 needs PG_OUT="; exit 1; }
+        step "policy-gradient keep tuning (${PG_STORIES:-3000} stories, T $T)"
+        RC_ALL=0
+        python evals/pg_keep_policy.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --set v2_keep_policy=true --out_run "cortex-pm/$PG_OUT" \
+            --data data/pg19_fw50_olmo_len4096 --stories "${PG_STORIES:-3000}" \
+            --lr "${PG_LR:-1e-4}" --max_minutes "${PG_MINUTES:-420}" --T "$T" || RC_ALL=$?
+        if [ -e "cortex-pm/$PG_OUT/pg_log.json" ]; then
+            mkdir -p "eval_results/pm/limbs/$PG_OUT"
+            cp "cortex-pm/$PG_OUT/pg_log.json" "eval_results/pm/limbs/$PG_OUT/pg_log.json"
+        fi
+        echo "=== pm_read $LIMB (PG) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> cortex-pm/$PG_OUT ==="
+        exit $RC_ALL
+    fi
     if [ "${SELECT:-}" = "1" ]; then
         { [ "$LIMB" = "babi" ] && [ "${RUN_SUFFIX:-}" = "-fb" ]; } || {
             echo "SELECT=1 runs on the parent pm-babi-fb (--array=11, RUN_SUFFIX=-fb)"; exit 1; }

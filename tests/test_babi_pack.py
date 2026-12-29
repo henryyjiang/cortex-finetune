@@ -173,3 +173,17 @@ def test_the_pack_check_flags_a_held_out_task_in_a_training_row():
     got = C.row_meta(ids[:len(ids) - len(probe)] + probe, tok)
     assert got["task"] == "qa8" and not got["ok"]
     assert C.verdict(C.summarize([got]), tasks=("qa1", "qa2"))
+
+
+def test_the_pack_check_reads_a_share_pack():
+    # BABI_SHARE (2026-12-28): a quarter of rows asked, task shares among them
+    tok = FakeTok()
+    ids = _filler_row(tok)
+    metas = [C.row_meta(M.babi_row(ids, random.Random(s), tok, 8, 8, 4, 8, tasks=("qa1", "qa2"))[0], tok)
+             if s % 4 == 0 else C.row_meta(ids, tok) for s in range(800)]
+    s = C.summarize(metas)
+    assert s["asked"] == 0.25 and s["ok"] == 1.0
+    assert C.verdict(s, tasks=("qa1", "qa2"), expect_frac=0.25, tol=0.1) == []
+    assert C.verdict(s, expect_frac=1.0)                   # the wrong share fails
+    plain = C.summarize([C.row_meta(ids, tok)] * 20)
+    assert C.verdict(plain, expect_frac=0.0) == [] and C.verdict(plain, expect_frac=0.25)

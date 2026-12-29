@@ -238,7 +238,10 @@ def test_from_fb_wires_the_step5_and_mix_limbs():
     assert '[ -n "$FROM_BABI" ] && CHAIN="$CHAIN --branch_keep_data_position true"' in s
     assert "FROM_FB" not in s[s.index("CHAIN=\"--branch_path"):s.index("if [ -n \"$RESUME_PATH\" ]")]
     # the knobs are refused off a FROM_FB limb, and age needs the novelty record
-    assert 'echo "KEEP_NOVEL / AGE_POS / TASK_MIX / KEEP_POLICY / SPAN are FROM_FB=1 limbs"; exit 1' in s
+    assert 'echo "KEEP_NOVEL / AGE_POS / TASK_MIX / KEEP_POLICY / SPAN / BABI_SHARE are FROM_FB=1 limbs"; exit 1' in s
+    # the bAbI-share limbs (2026-12-28): their own packs, checked for the share
+    assert "BABI_DATA=data/pg19fw50_babishare${BABI_SHARE}_train_len4096" in s
+    assert '[ -n "$BABI_SHARE" ] && PACK_WANT="--expect_frac' in s
     assert "AGE_POS=1 reads ages off the novelty buffer's record: it needs KEEP_NOVEL" in s
     assert "SPAN=4 and KEEP_POLICY=1 go together" in s
 

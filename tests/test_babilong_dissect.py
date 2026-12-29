@@ -451,12 +451,17 @@ def test_expected_znorm_paths():
 
 
 def test_check_structure_fails_fast_on_chunking_mismatch():
-    item = {"id": "qa1/1k/0", "n_prime_chunks": 7,
-            "gold_in_final_window": True, "gold": "garden"}
+    item = {"id": "qa1/1k/0", "n_prime_chunks": 7, "gold_in_final_window": False,
+            "gold_in_window_incl_suffix": True, "gold": "garden"}
     D.check_structure(item, None, ["garden"])          # no record: no check
-    D.check_structure(item, {"n_prime_chunks": 7, "gold": "garden",
+    D.check_structure(item, {"n_prime_chunks": 7, "gold": "garden",   # an old record: whole-window flag
                              "gold_in_final_window": True,
                              "candidates": ["garden"]}, ["garden"])
+    D.check_structure(item, {"n_prime_chunks": 7, "gold": "garden", "gold_in_final_window": False,
+                             "in_window_rule": "story", "candidates": ["garden"]}, ["garden"])
+    with pytest.raises(SystemExit):
+        D.check_structure(item, {"n_prime_chunks": 7, "gold": "garden", "gold_in_final_window": True,
+                                 "in_window_rule": "story", "candidates": ["garden"]}, ["garden"])
     with pytest.raises(SystemExit):
         D.check_structure(item, {"n_prime_chunks": 8, "gold": "garden"},
                           ["garden"])
@@ -464,3 +469,72 @@ def test_check_structure_fails_fast_on_chunking_mismatch():
 
 def test_parse_lengths():
     assert D.parse_lengths(["1k", "2000", "16K"]) == ["1k", "2k", "16k"]
+
+
+# ---------------------------------------------------------------------------
+# The in-window flag reads the story part only (2026-12-28, retrain blocker 4)
+# ---------------------------------------------------------------------------
+
+def _babi_item(where: str, n_words: int = 40):
+    words = filler(n_words)
+    return {"input": " ".join(words[:n_words // 2]) + f" Mary went to the {where}. "
+            + " ".join(words[n_words // 2:]) + ".", "question": "Where is Mary?", "target": where}
+
+
+def test_in_window_flag_ignores_the_demos():
+    sys.path.insert(0, os.path.join(REPO, "tools"))
+    import relabel_in_window as RL
+    tok = FakeTok()
+    # "garden" is a demo answer, so the whole-window flag was always true
+    n, old, new = RL.windows(tok, _babi_item("cellar"), "qa1", 512, 8, 12)
+    assert (old, new) == (False, False)
+    n, old, new = RL.windows(tok, _babi_item("garden"), "qa1", 512, 0, 12)
+    assert n == 0 and (old, new) == (True, True)            # the story says it too
+    far = _babi_item("garden", 3000)                             # the fact scrolled out of the window
+    far["input"] = far["input"].replace("Mary went to the garden.", "Mary went to the garden. "
+                                        + " ".join(filler(2000, 1)))
+    n, old, new = RL.windows(tok, far, "qa1", 512, 8, 12)
+    assert n > 0 and (old, new) == (True, False)
+
+
+def test_relabel_finds_the_geometry_and_refuses_a_wrong_one(tmp_path):
+    sys.path.insert(0, os.path.join(REPO, "tools"))
+    import json
+    import relabel_in_window as RL
+    tok = FakeTok()
+    data = [_babi_item(w, n) for w, n in (("garden", 3000), ("cellar", 200), ("garden", 60), ("office", 2500))]
+    data[0]["input"] = data[0]["input"].replace("garden.", "garden. " + " ".join(filler(2000, 1)))
+    rows = lambda task, cfg: data                           # noqa: E731
+    recs = []
+    for i, ex in enumerate(data):
+        n, old, _ = RL.windows(tok, ex, "qa1", 512, 0, 12)  # written at 512 x 0
+        recs.append({"id": f"qa1/4k/{i}", "n_prime_chunks": n, "gold_in_final_window": old})
+    out, geo = RL.relabel(recs, rows, tok, [(512, 8), (512, 0)], 12)
+    # garden and office are demo answers: the old flag was true on all four
+    assert geo == (512, 0) and [r["gold_in_window_incl_suffix"] for r in out] == [True] * 4
+    assert [r["gold_in_final_window"] for r in out] == [False, True, True, False]
+    assert all(r["in_window_rule"] == "story" for r in out)
+    assert RL.relabel(recs, rows, tok, [(2048, 8)], 12)[0] is None
+    # main: rewrites once, then skips; a file nothing reproduces is left as it was
+    import eval_babilong as EB
+    f = tmp_path / "pm" / "babilong" / "records.jsonl"
+    f.parent.mkdir(parents=True)
+    f.write_text("".join(json.dumps(r) + "\n" for r in recs))
+    orig_lb, orig_tok = EB.load_bucket, None
+    import transformers
+    RL.load_bucket = lambda task, cfg, p, r: data
+    try:
+        orig_tok = transformers.AutoTokenizer.from_pretrained
+        transformers.AutoTokenizer.from_pretrained = lambda *a, **k: tok
+        assert RL.main([str(tmp_path), "--tokenizer", "x", "--geometries", "512:0"]) == 0
+        assert [json.loads(x)["gold_in_final_window"] for x in f.read_text().splitlines()] == [False, True, True, False]
+        before = f.read_text()
+        assert RL.main([str(tmp_path), "--tokenizer", "x"]) == 0 and f.read_text() == before
+        g = tmp_path / "q" / "babilong" / "records.jsonl"
+        g.parent.mkdir(parents=True)
+        g.write_text("".join(json.dumps(r) + "\n" for r in recs))
+        assert RL.main([str(g), "--tokenizer", "x", "--geometries", "2048:8"]) == 1
+        assert g.read_text() == "".join(json.dumps(r) + "\n" for r in recs)
+    finally:
+        RL.load_bucket = orig_lb
+        transformers.AutoTokenizer.from_pretrained = orig_tok

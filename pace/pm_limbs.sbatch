@@ -144,6 +144,18 @@
 #     sbatch --array=9 -t 6:00:00 --export=ALL,FROM_FB=1,SPAN=4,KEEP_POLICY=1,RUN_SUFFIX=-spankeep pace/pm_limbs.sbatch
 #     sbatch --array=9 -t 6:00:00 --export=ALL,FROM_FB=1,SPAN=4,KEEP_POLICY=1,FB_RUN=pm-babi-fit,RUN_SUFFIX=-spanfit pace/pm_limbs.sbatch
 #               Read: FAR=1 on each, STOP_BABI=50558.
+#   THE bAbI-MIX TEXT COST (2026-12-28, retrain blocker 3: babi cost PG-19 chunks
+#   2+ +0.021 and chunk 1 alike, a uniform mix cost).  FROM_FB=1 limbs.
+#     BABI_SHARE=100|25|0  data/pg19fw50_babishare<N>_train_len4096 (pm_prep_packs.sh):
+#                   babi's recipe on fresh mix rows 65,000-80,999, seed 79, with
+#                   <N>% of rows a bAbI story.  The 25% pack's stories are the
+#                   100% pack's on the same rows and its text rows the 0% pack's,
+#                   so all three pair row for row.  0 is the text-only twin.  The
+#                   natural buffer, as -far.  Read: TEXTCOST=1 (val NLL + FAR) on
+#                   each, STOP_BABI=50558; tools/read_last_tests.py Q14.
+#     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,BABI_SHARE=100,RUN_SUFFIX=-share100 pace/pm_limbs.sbatch
+#     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,BABI_SHARE=25,RUN_SUFFIX=-share25 pace/pm_limbs.sbatch
+#     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,BABI_SHARE=0,RUN_SUFFIX=-share0 pace/pm_limbs.sbatch
 #   All are read against babi (same branch, pack, seed: losses pair per
 #   update) and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
 #   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
@@ -383,6 +395,7 @@ AGE_POS=${AGE_POS:-}
 TASK_MIX=${TASK_MIX:-}
 KEEP_POLICY=${KEEP_POLICY:-0}
 SPAN=${SPAN:-1}
+BABI_SHARE=${BABI_SHARE:-}
 ANSWER_WEIGHT=${ANSWER_WEIGHT:-30}
 FB_RUN=${FB_RUN:-pm-babi-fb}
 if [ -n "$FROM_FB" ]; then
@@ -404,9 +417,16 @@ if [ -n "$FROM_FB" ]; then
             echo "SPAN=$SPAN TASK_MIX=$TASK_MIX: only the qa1/qa2 SPAN=4 pack is built"; exit 1; }
         BABI_DATA=data/pg19fw50_babispan4_train_len4096
     fi
+    if [ -n "$BABI_SHARE" ]; then
+        { [ -z "$TASK_MIX" ] && [ "$SPAN" = "1" ]; } || {
+            echo "BABI_SHARE=$BABI_SHARE picks its own pack: not with TASK_MIX or SPAN"; exit 1; }
+        case "$BABI_SHARE" in 100|25|0) ;; *)
+            echo "BABI_SHARE=$BABI_SHARE: only the 100, 25 and 0 packs are built"; exit 1 ;; esac
+        BABI_DATA=data/pg19fw50_babishare${BABI_SHARE}_train_len4096
+    fi
 elif [ "$KEEP_NOVEL" != "0" ] || [ -n "$AGE_POS" ] || [ -n "$TASK_MIX" ] \
-        || [ "$KEEP_POLICY" != "0" ] || [ "$SPAN" != "1" ]; then
-    echo "KEEP_NOVEL / AGE_POS / TASK_MIX / KEEP_POLICY / SPAN are FROM_FB=1 limbs"; exit 1
+        || [ "$KEEP_POLICY" != "0" ] || [ "$SPAN" != "1" ] || [ -n "$BABI_SHARE" ]; then
+    echo "KEEP_NOVEL / AGE_POS / TASK_MIX / KEEP_POLICY / SPAN / BABI_SHARE are FROM_FB=1 limbs"; exit 1
 fi
 if [ "$KEEP_POLICY" != "0" ] && { [ "$KEEP_NOVEL" != "0" ] || [ -n "$AGE_POS" ]; }; then
     echo "KEEP_POLICY=1 is the learned eviction: not with KEEP_NOVEL or AGE_POS"; exit 1
@@ -526,10 +546,11 @@ PACK_ARGS=""
 python tools/check_pack.py --data "$DATA_PATH" --steps "$CELL_STEPS" \
     --batch_size "$LIMB_BATCH" $PACK_ARGS || { echo "REFUSING: pack too small"; exit 1; }
 if [ -n "$FROM_FB" ]; then
-    PACK_WANT="--expect_far 0.5"
-    [ "$SPAN" != "1" ] && PACK_WANT="--span $SPAN"
+    PACK_WANT="--expect_far 0.5 --expect_stale 0.75"
+    [ "$SPAN" != "1" ] && PACK_WANT="--span $SPAN --expect_stale 0.75"
+    [ -n "$BABI_SHARE" ] && PACK_WANT="--expect_frac $(python -c "print($BABI_SHARE / 100)")"
     python tools/check_babi_pack.py --data "$DATA_PATH" --tokenizer "$MODEL" \
-        $PACK_WANT --expect_stale 0.75 --tasks "$PACK_TASKS" \
+        $PACK_WANT --tasks "$PACK_TASKS" \
         || { echo "REFUSING: $DATA_PATH is not the pack this limb pre-registered"; exit 1; }
 fi
 

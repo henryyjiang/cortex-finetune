@@ -337,6 +337,18 @@ def split_context(tokenizer, context: str, suffix: str, seq_len: int,
     return prime_chunks, final_ids
 
 
+IN_WINDOW_RULE = "story"     # records carry this once the flag reads the story part only
+
+
+def story_in_window(tokenizer, final_ids, n_sfx: int) -> str:
+    """The story text of the final window: the window ends in the suffix's
+    n_sfx tokens (instruction, demos, question), so the rest is story.  Before
+    2026-12-28 the gold word was looked for in the whole window, and a demo that
+    names a room made every item with that answer "in window"."""
+    ids = final_ids[0].tolist()
+    return tokenizer.decode(ids[:max(len(ids) - n_sfx, 0)], skip_special_tokens=True)
+
+
 # ---------------------------------------------------------------------------
 # Single-example evaluation
 # ---------------------------------------------------------------------------
@@ -407,8 +419,8 @@ def eval_one(model, tokenizer, context, question, answer, T, seq_len,
     # Can the answer be read straight off the window the model predicts from?
     # If so the carry is irrelevant on this example and it only dilutes the
     # contrast; the paired analysis stratifies on this.
-    final_text = tokenizer.decode(final_ids[0], skip_special_tokens=True)
-    gold_in_window = contains_answer(final_text, answer)
+    n_sfx = len(tokenizer(suffix, add_special_tokens=False).input_ids)
+    gold_in_window = contains_answer(story_in_window(tokenizer, final_ids, n_sfx), answer)
     pred = greedy_generate(model, tokenizer, final_ids, max_new_tokens,
                            num_steps, m_cross=m_cross, stop_on_newline=True)
     return (contains_answer(pred, answer), pred, scores, len(prime_chunks),
@@ -490,7 +502,8 @@ def run_task(task_name, model, tokenizer, T, seq_len, max_examples, length_bucke
                        "n_prime_chunks": n_prime,
                        "pred_words": len(pred.split()),
                        "stopped_on_newline": "\n" in pred,
-                       "gold_in_final_window": bool(gold_in_window)}
+                       "gold_in_final_window": bool(gold_in_window),
+                       "in_window_rule": IN_WINDOW_RULE}
                 if geom is not None:
                     # chunks_kept < chunks_written = the FIFO dropped writes on
                     # this example, i.e. the carry never contained the earlier
