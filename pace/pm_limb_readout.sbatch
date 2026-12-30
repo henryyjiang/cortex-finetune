@@ -537,6 +537,38 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
         done
         FAR=1
     fi
+    # RULE= (2026-12-30, the last round of training-free novelty rules, aimed at
+    # facts 18+ back; arms locked by Henry 12-30; buffers.py KEEP_RANKED) with
+    # NOVEL=1: zero updates on pm-babi-fb@48558, the rule inside the buffer, the
+    # 800-item probe above (same ids: pairs with novel/ and keep_start/) into
+    # $RES/rule_$RULE, then 200 items at 32k (64 chunks) into $RES/rule_${RULE}_32k.
+    #   ladder  guaranteed seats by age 8/5/4/3/3/3/2/2/2, the rest on raw novelty
+    #   rr      round-robin, cost (rank + 0.5) * age^0.75
+    #   global  newest chunk's top 6 protected, the rest on raw novelty, <= 3 per older chunk
+    #   tuned   the grid pick in $RES/rules_select/keep_rules.json (RULES_SELECT=1 first;
+    #           refuses if that job skipped the tuned arm)
+    # ONLY32K=1 with NOVEL=1 (no RULE): the baselines' 32k set only -> $RES/novel_32k,
+    # or with KEEP_START=1 $RES/keep_start_32k.  Read: tools/read_last_tests.py --q16.
+    #   sbatch --array=11 -t 6:00:00 --export=ALL,NOVEL=1,RULE=ladder,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    #   sbatch --array=11 -t 4:00:00 --export=ALL,NOVEL=1,ONLY32K=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    # RULES_SELECT=1: the text + answers + tuning job (evals/select_keep_policy.py
+    # --rules): 600 fresh stories from mix row 81,000, novel3 / start / 3 arms / 15
+    # grid settings; the pre-registered pick -> $RES/rules_select/keep_rules.json
+    # (exit 1 = the tuned arm is skipped, the json says why).
+    #   sbatch --array=11 -t 4:00:00 --export=ALL,RULES_SELECT=1,RUN_SUFFIX=-fb,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+    if [ "${RULES_SELECT:-}" = "1" ]; then
+        { [ "$LIMB" = "babi" ] && [ "${RUN_SUFFIX:-}" = "-fb" ]; } || {
+            echo "RULES_SELECT=1 runs on the parent pm-babi-fb (--array=11, RUN_SUFFIX=-fb)"; exit 1; }
+        step "novelty rules + round-robin grid by real forwards (${SEL_STORIES:-600} fresh stories, T $T)"
+        RC_ALL=0
+        python evals/select_keep_policy.py --rules --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+            --set v2_keep_policy=true --out_run "$RES/rules_select" \
+            --data data/pg19_fw50_olmo_len4096 --start_row 81000 --stories "${SEL_STORIES:-600}" --T "$T" || RC_ALL=$?
+        echo "=== pm_read $LIMB (RULES_SELECT) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/rules_select ==="
+        exit $RC_ALL
+    fi
+    { [ -n "${RULE:-}" ] || [ -n "${ONLY32K:-}" ]; } && [ "${NOVEL:-}" != "1" ] && {
+        echo "RULE= / ONLY32K=1 need NOVEL=1"; exit 1; }
     if [ "${NOVEL:-}" = "1" ] || [ "${FAR:-}" = "1" ]; then
         [ -n "$IS_BABI" ] || { echo "NOVEL=1 / FAR=1 are for the memory limbs (--array=11,13-16)"; exit 1; }
         [ "${NOVEL:-}" = "1" ] && [ "${FAR:-}" = "1" ] && { echo "NOVEL=1 and FAR=1: one read-out per job"; exit 1; }
@@ -554,13 +586,57 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
                 NSETS="--set v2_keep_policy=true --allow_key_mismatch"
                 NOUT="$RES/keep_start"
             fi
+            if [ -n "${RULE:-}" ]; then
+                { [ -z "${KEEP_START:-}${NOVEL_AGE:-}${ONLY32K:-}" ] && [ "${NOVEL_K:-3}" = "3" ]; } || {
+                    echo "RULE= is its own eviction: not with KEEP_START / NOVEL_AGE / ONLY32K / NOVEL_K"; exit 1; }
+                case "$RULE" in
+                    ladder) NSETS="$NSETS --set v2_keep_novel_mode=ladder" ;;
+                    rr)     NSETS="$NSETS --set v2_keep_novel_mode=rr --set v2_keep_novel_alpha=0.75" ;;
+                    global) NSETS="$NSETS --set v2_keep_novel_mode=global --set v2_keep_novel_min_new=6" ;;
+                    tuned)
+                        TSETS=$(python - "$RES/rules_select/keep_rules.json" <<'CHECK'
+import json, os, sys
+if not os.path.exists(sys.argv[1]):
+    sys.exit(f"ERROR: {sys.argv[1]} is missing: run RULES_SELECT=1 first")
+j = json.load(open(sys.argv[1]))
+if j["skip"]:
+    sys.exit(f"ERROR: the tuning job skipped the tuned arm: {j['reason']}")
+print(" ".join(f"--set {x}" for x in j["set"]))
+CHECK
+) || exit 1
+                        echo "    tuned pick from rules_select: $TSETS"
+                        NSETS="$TSETS" ;;
+                    *) echo "RULE=$RULE: one of ladder | rr | global | tuned"; exit 1 ;;
+                esac
+                NOUT="$RES/rule_$RULE"
+            fi
+            # never write over a finished read-out (novel/, keep_start/ above all)
+            for D_ in $([ -z "${ONLY32K:-}" ] && echo "$NOUT") $({ [ -n "${RULE:-}" ] || [ -n "${ONLY32K:-}" ]; } && echo "${NOUT}_32k"); do
+                [ -e "$D_/items.jsonl" ] && { echo "ERROR: $D_/items.jsonl is already written"; exit 1; }
+            done
         fi
-        step "fact probe in the buffer (${NSETS:-as the limb trained}), qa1 2k-16k (8 x 512, T $T)"
-        python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS $NSETS \
-            --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
-            --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
-            --T "$T" --restore 16 --out_dir "$NOUT" || RC_ALL=$?
-        echo "=== pm_read $LIMB (${NOUT##*/}) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $NOUT ==="
+        if [ -n "${RULE:-}" ] || [ -n "${ONLY32K:-}" ]; then
+            # the 32k set: fail now, not after the 2 h 800-item probe
+            ls "$BABILONG_PATH"/32k/qa1-*.parquet >/dev/null 2>&1 || [ -e "$BABILONG_PATH/data/qa1/32k.json" ] || {
+                echo "ERROR: no qa1 32k split under $BABILONG_PATH (looked for 32k/qa1-*.parquet and data/qa1/32k.json):"
+                echo "       fetch it (evals/download_datasets.py) or set BABILONG_PATH"; exit 1; }
+        fi
+        if [ -z "${ONLY32K:-}" ]; then
+            step "fact probe in the buffer (${NSETS:-as the limb trained}), qa1 2k-16k (8 x 512, T $T)"
+            python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS $NSETS \
+                --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+                --lengths 2k 4k 8k 16k --max_items 200 --seq_len 512 --num_chunks 8 \
+                --T "$T" --restore 16 --out_dir "$NOUT" || RC_ALL=$?
+            echo "=== pm_read $LIMB (${NOUT##*/}) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $NOUT ==="
+        fi
+        if [ -n "${RULE:-}" ] || [ -n "${ONLY32K:-}" ]; then
+            step "fact probe in the buffer (${NSETS}), qa1 32k (64 chunks of 512, T $T)"
+            python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS $NSETS \
+                --dataset_path "$BABILONG_PATH" --dataset_repo "$BABILONG_REPO" \
+                --lengths 32k --max_items 200 --seq_len 512 --num_chunks 8 \
+                --T "$T" --restore 16 --out_dir "${NOUT}_32k" || RC_ALL=$?
+            echo "=== pm_read $LIMB (${NOUT##*/}_32k) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> ${NOUT}_32k ==="
+        fi
         exit $RC_ALL
     fi
     # ROWVALUE=1 (2026-12-19, the learned eviction, option 2): the model stays

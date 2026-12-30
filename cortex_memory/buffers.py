@@ -899,6 +899,33 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
     Side state, per lane: `_e_nov` (each E row's novelty, fixed when written) and
     `_e_prev` (the last write, what the next one is compared with); `_e_age`
     (chunks since written) is a diagnostic the policy never sees.
+
+    KEEP_RANKED (keep_mode != "novel", 2026-12-30, the last round of training-free
+    novelty rules, aimed at facts 18+ chunks back).  E's K + W rows compete for
+    the K seats under one fixed rule (rule_keys -> ranked_keep): no slot classes,
+    no learned score, zero parameters.  It shares keep_policy's side state, no
+    other: `_e_nov` (each row's novelty, fixed when written), `_e_age` (chunks
+    since written; the rules read it) and `_e_prev` (the last write as written,
+    the next novelty's reference), so the newest chunk no longer has to stay
+    whole.  Within a chunk rows rank by stored novelty, descending; every rule
+    drops a chunk's rows from the bottom of that rank, so a held row's rank among
+    its chunk's survivors is its rank at write time.  Ties go to the newer
+    chunk.  Rows sit in write order (chunk oldest first, slot order inside); E
+    rows share one RoPE position, so the order is not read.  Rows held differ
+    per lane, so e_row_ages refuses and carry_age_pos is refused at build.
+      ladder  guaranteed seats by age (LADDER_SEATS: 8, 5, 4, 3, 3, 3, 2, 2, 2
+              = 32); every other row competes for the rest on raw stored novelty,
+              no age term, no per-chunk cap.  Floors: seats of chunks not yet
+              written go to the contest, so <= 4 chunks evicts nothing.
+      rr      weighted round-robin: the chunk at age a's r-th most novel row
+              (r = 0..15) costs (r + 0.5) * a ** keep_alpha; the K cheapest stay.
+      global  every row competes on raw stored novelty, at most keep_novel (k)
+              seats per OLDER chunk; the newest chunk's rows below the protected
+              top keep_min_new compete too, with no cap.  Rows over a chunk's cap
+              fill only seats no capped row can (5-16 chunks), so no seat is
+              left empty.
+    keep_min_new = m > 0 forces the newest chunk's m most novel rows under any
+    ranked rule (global's protected rows; rr's newest minimum).
     """
 
     PAIRINGS = ("paired", "independent")
@@ -906,7 +933,8 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
     def __init__(self, hidden_size: int, n_vec: int = 32,
                  n_slots: Optional[int] = None, pairing: str = "paired",
                  age_prior_init: float = 1.0, keep_novel: int = 0,
-                 keep_policy: bool = False, **kw) -> None:
+                 keep_policy: bool = False, keep_mode: str = "novel",
+                 keep_alpha: float = 0.75, keep_min_new: int = 0, **kw) -> None:
         # beta_0: any value > 0 gives FIFO at a zero head; it sets how large
         # the learned score must grow (~beta per chunk of age) to override age
         self.age_prior_init = float(age_prior_init)
@@ -925,6 +953,18 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
                              "choose apart: v2_pairing=independent")
         if self.keep_policy and self.n_slots <= n_vec:
             raise ValueError("v2_keep_policy needs room for more than one write")
+        if keep_mode not in KEEP_MODES:
+            raise ValueError(f"v2_keep_novel_mode must be one of {KEEP_MODES}; got {keep_mode!r}")
+        self.keep_mode, self.keep_alpha, self.keep_min_new = keep_mode, float(keep_alpha), int(keep_min_new)
+        self.keep_ranked = keep_mode != "novel"
+        if self.keep_ranked and not self.keep_novel:
+            raise ValueError(f"v2_keep_novel_mode={keep_mode} is a novelty rule: set v2_keep_novel "
+                             "(the on switch, and global's per-chunk cap)")
+        if self.keep_ranked and self.n_slots <= n_vec:
+            raise ValueError("v2_keep_novel_mode needs room for more than one write")
+        if not self.keep_alpha > 0 or not 0 <= self.keep_min_new <= n_vec:
+            raise ValueError(f"v2_keep_novel_alpha must be > 0 and v2_keep_novel_min_new in 0..{n_vec}; "
+                             f"got {keep_alpha}, {keep_min_new}")
         self._e_age: Optional[torch.Tensor] = None      # [B, rows], 1 = the newest write
         self._e_nov: Optional[torch.Tensor] = None      # [B, rows]
         self._e_prev: Optional[torch.Tensor] = None     # [B, W, D]
@@ -1031,11 +1071,23 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
             feat = self._rms(torch.cat([stored, new], dim=1))
             return self.keep_net(feat, new.shape[1], nov).float()
 
+    def rank_keys(self) -> list:
+        """keep_ranked: the rule's keys over the recorded rows (stored + new)."""
+        return rule_keys(self.keep_mode, self._e_age, novelty_rank(self._e_age, self._e_nov),
+                         self._e_nov, self.keep_novel, self.keep_alpha, self.keep_min_new)
+
     def _keep_e(self, stored: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
         W = self.n_vec
         self._record_e(self.n_slots, new)
-        out, keep, drop = contested(torch.cat([stored, new], dim=1),
-                                    self.e_scores(stored, new, self._e_nov), self.n_slots)
+        cand = torch.cat([stored, new], dim=1)
+        if self.keep_ranked:
+            B, N, C = cand.shape
+            keep = ranked_keep(self.rank_keys(), self.n_slots)
+            out = cand.gather(1, keep.unsqueeze(-1).expand(-1, -1, C))
+            held = torch.zeros(B, N, dtype=torch.long, device=cand.device).scatter_(1, keep, 1)
+            drop = (held * N + torch.arange(N, device=cand.device)).argsort(dim=1)[:, :N - self.n_slots]
+        else:
+            out, keep, drop = contested(cand, self.e_scores(stored, new, self._e_nov), self.n_slots)
         self.last_replace_rate.append((keep >= self.n_slots).float().sum(1).mean() / W)
         self.last_evict_oldest_rate.append((drop < W).float().mean())     # 1.0 = FIFO
         # is it still keeping what is unique?  (held, dropped)
@@ -1052,7 +1104,7 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
         if n_stored:
             if self._e_nov is None or self._e_nov.shape != (B, n_stored):
                 raise RuntimeError(
-                    f"v2_keep_policy: the carry has {n_stored} E rows but this chain's record is "
+                    f"v2_keep_policy / v2_keep_novel_mode: the carry has {n_stored} E rows but this chain's record is "
                     f"{None if self._e_nov is None else tuple(self._e_nov.shape)}: a carry from "
                     "another chain reached a merge (restore the buffer's RING_POINTER_ATTRS with it)")
             nov = novelty(new, self._e_prev)
@@ -1071,10 +1123,10 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
         D = self.hidden_size
         if state is None or state.shape[1] < self.n_slots:
             out = super().merge(state, new_vecs, new_latent)
-            if self.keep_novel:
+            if self.keep_novel and not self.keep_ranked:
                 return self._join_novel(state, new_vecs,
                                         out[..., D:] if self.carries_latent else None)
-            if self.keep_policy:
+            if self.keep_policy or self.keep_ranked:
                 self._record_e(0 if state is None else state.shape[1], new_vecs)
             return out
         if new_vecs.shape[1] != self.n_vec:
@@ -1084,11 +1136,12 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
             raise ValueError(f"carried state has {state.shape[1]} rows, buffer "
                              f"holds {self.n_slots}")
         cand = self.join_channels(new_vecs, new_latent)
-        out = [self._keep_e(state[..., u], cand[..., u]) if self.keep_policy and h == 0
+        legacy = self.keep_novel and not self.keep_ranked
+        out = [self._keep_e(state[..., u], cand[..., u]) if (self.keep_policy or self.keep_ranked) and h == 0
                else self._select(state[..., u], cand[..., u], h)
-               for h, u in enumerate(self._units) if not (self.keep_novel and h == 0)]
+               for h, u in enumerate(self._units) if not (legacy and h == 0)]
         self._chunk += 1
-        if self.keep_novel:
+        if legacy:
             return self._join_novel(state, new_vecs, out[0] if out else None)
         return out[0] if len(out) == 1 else torch.cat(out, dim=-1)
 
@@ -1134,18 +1187,69 @@ class PrefixGatedBufferV2(PrefixGatedBuffer):
     @property
     def novel_age_buckets(self) -> int:
         """keep_novel: the most chunk ages E can hold (the newest whole chunk +
-        k rows of each older one); 0 when off."""
-        if not self.keep_novel:
+        k rows of each older one); 0 when off or ranked (ages differ per lane)."""
+        if not self.keep_novel or self.keep_ranked:
             return 0
         return 1 + -(-(self.n_slots - self.n_vec) // self.keep_novel)
 
     def e_row_ages(self) -> Optional[list]:
         """keep_novel: each carried E row's age in chunks (1 = the newest
         write), in row order; None when off or before the first merge."""
+        if self.keep_ranked:
+            raise RuntimeError("v2_keep_novel_mode: rows held differ per lane; read the buffer's _e_age")
         if not self.keep_novel or not self._e_blocks:
             return None
         n = self._e_blocks[-1][0] + 1
         return [n - c for c, m in self._e_blocks for _ in range(m)]
+
+
+#: v2_keep_novel_mode (class docstring, KEEP_RANKED); "novel" = the shipping rule (_novel_e)
+KEEP_MODES = ("novel", "ladder", "rr", "global")
+#: ladder's guaranteed seats by chunk age 1, 2, ... (1 = the newest); 32 in all
+LADDER_SEATS = (8, 5, 4, 3, 3, 3, 2, 2, 2)
+
+
+def novelty_rank(age: torch.Tensor, nov: torch.Tensor) -> torch.Tensor:
+    """Each row's rank by novelty among the rows of its chunk (same age), 0 = the
+    most novel, ties to the earlier row.  age, nov [B, N] -> [B, N]."""
+    N = age.shape[1]
+    same = age.unsqueeze(2) == age.unsqueeze(1)                       # [B, i, j]
+    ni, nj = nov.unsqueeze(2), nov.unsqueeze(1)
+    earlier = torch.ones(N, N, dtype=torch.bool, device=age.device).tril(-1)   # j < i
+    return (same & ((nj > ni) | ((nj == ni) & earlier))).sum(2)
+
+
+def rule_keys(mode: str, age: torch.Tensor, rank: torch.Tensor, nov: torch.Tensor,
+              k: int = 3, alpha: float = 0.75, min_new: int = 0) -> list:
+    """Each row's keep priority under a rule (class docstring, KEEP_RANKED): fp64
+    keys [B, N], most significant first, larger keeps.  Ties go to the newer
+    chunk, then the more novel row.  "novel" is novel_survivors' rank when
+    `rank` is the row's place in its block (kept rows first): its regression."""
+    age, rank = age.double(), rank.double()
+    new = age == 1
+    tail = [-age, -rank]
+    if mode == "novel":
+        return [torch.where(new, 2.0, (rank < k).double())] + tail
+    forced = (new & (rank < min_new)).double()
+    if mode == "ladder":
+        table = torch.tensor((0,) + LADDER_SEATS + (0,), dtype=torch.float64, device=age.device)
+        seats = table[age.long().clamp(max=len(LADDER_SEATS) + 1)]
+        return [forced, (rank < seats).double(), nov.double()] + tail
+    if mode == "rr":
+        return [forced, -(rank + 0.5) * age.pow(alpha)] + tail
+    if mode == "global":
+        return [forced, (new | (rank < k)).double(), nov.double()] + tail
+    raise ValueError(f"unknown keep rule {mode!r}; expected one of {KEEP_MODES}")
+
+
+def ranked_keep(keys: list, K: int) -> torch.Tensor:
+    """The K rows with the largest keys (lexicographic, first key first; final
+    ties to the earlier row), as ascending row ids [B, K]."""
+    B, N = keys[0].shape
+    order = torch.arange(N, device=keys[0].device).expand(B, N)
+    for key in reversed(keys):                      # stable sorts, least significant first
+        order = order.gather(1, key.gather(1, order).sort(dim=1, descending=True, stable=True).indices)
+    return order[:, :K].sort(dim=1).values
 
 
 def novel_survivors(blocks: tuple, k: int, K: int):

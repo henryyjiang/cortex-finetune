@@ -848,6 +848,10 @@ class CortexMemory(nn.Module):
         if int(getattr(config, "v2_keep_novel", 0) or 0) and pmode != "gated_v2":
             raise ValueError("cortex.v2_keep_novel is a gated_v2 eviction rule; "
                              f"prefix_memory is {pmode!r}")
+        if (str(getattr(config, "v2_keep_novel_mode", "novel") or "novel") != "novel"
+                and self.carry_age_pos):
+            raise ValueError("cortex.v2_keep_novel_mode: a ranked rule keeps different chunks "
+                             "per lane, and carry_age_pos reads one age list for all")
         if bool(getattr(config, "v2_keep_policy", False)):
             if pmode != "gated_v2":
                 raise ValueError("cortex.v2_keep_policy is gated_v2's learned eviction; "
@@ -987,7 +991,10 @@ class CortexMemory(nn.Module):
                 "pairing": str(getattr(config, "v2_pairing", "paired") or "paired"),
                 "age_prior_init": float(getattr(config, "v2_age_prior", 1.0)),
                 "keep_novel": int(getattr(config, "v2_keep_novel", 0) or 0),
-                "keep_policy": bool(getattr(config, "v2_keep_policy", False))}
+                "keep_policy": bool(getattr(config, "v2_keep_policy", False)),
+                "keep_mode": str(getattr(config, "v2_keep_novel_mode", "novel") or "novel"),
+                "keep_alpha": float(getattr(config, "v2_keep_novel_alpha", 0.75) or 0.75),
+                "keep_min_new": int(getattr(config, "v2_keep_novel_min_new", 0) or 0)}
             self.prefix = (PrefixGatedBuffer if pmode == "gated"
                            else PrefixGatedBufferV2)(
                 D, n_vec, **v2,

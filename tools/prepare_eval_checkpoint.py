@@ -125,7 +125,8 @@ CORTEX_FLAGS = ("use_memory", "memory_slots", "memory_slots_iter", "memory_heads
                 # stored state; warm_* record the training condition.
                 "v2_pairing", "v2_age_prior", "z_store_norm_target", "warm_p",
                 "warm_max_chunks", "warm_story_rows", "answer_weight",
-                "v2_keep_novel", "v2_keep_policy",
+                "v2_keep_novel", "v2_keep_policy", "v2_keep_novel_mode",
+                "v2_keep_novel_alpha", "v2_keep_novel_min_new",
                 "h_T_proj", "lora_rank", "lora_alpha",
                 "mean_recurrence", "mean_backprop_depth")
 

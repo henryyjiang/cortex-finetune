@@ -453,6 +453,74 @@ def test_select_main_runs_end_to_end_on_a_stub_model(tmp_path, monkeypatch):
         assert saved["keep_select"]["chosen"] != "e0" and any(k.startswith(fit.PRE + "keep_net.") for k in saved["model"])
 
 
+def test_rules_mode_scores_every_rule_and_writes_the_pick(tmp_path, monkeypatch):
+    # --rules: no epochs; novel3, the start, the 3 fixed arms and the 15-setting grid
+    import types
+    import datasets
+    import model_utils
+    import prepare_recall_mix
+    import select_keep_policy as sel
+    import transformers
+    V, L, N = 1000, 64, 14                # 14 chunks of 16 rows: the 64-row buffer evicts
+    torch.manual_seed(3)
+
+    class Stub(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.prefix = PrefixGatedBufferV2(D, n_vec=16, n_slots=64, keep_policy=True)   # the real geometry
+            self.cortex = types.SimpleNamespace(prefix=self.prefix, _store_e=lambda c: c)
+            self.emb, self.head = torch.nn.Embedding(V, D), torch.nn.Linear(D, V)
+
+        def forward(self, input_ids, num_steps=None, m_cross_in=None, return_m_cross=False, **kw):
+            h = self.emb(input_ids)
+            if return_m_cross:
+                new = h.view(h.shape[0], 16, -1, D).mean(2)
+                return types.SimpleNamespace(m_cross=self.cortex.prefix.merge(m_cross_in, new))
+            return types.SimpleNamespace(logits=self.head(h + m_cross_in.float().mean(1, keepdim=True)))
+
+    model = Stub()
+    monkeypatch.setattr(model_utils, "load_checkpoint", lambda *a, **k: (model.to(a[4]), None))
+    monkeypatch.setattr(model_utils, "_unwrap", lambda m: m)
+    monkeypatch.setattr(datasets, "load_from_disk", lambda p: [{"input_ids": [0] * 4097}] * 100)
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **k: None)
+    monkeypatch.setattr(sel, "story_rows", lambda ds, i, n: (lambda r: [r.randrange(V) for _ in range(n)])(random.Random(i)))
+    monkeypatch.setattr(prepare_recall_mix, "babi_row", lambda base, rng, *a, **k: (
+        base, {"distance": rng.randrange(N), "task": "qa1", "answer_len": 2, "probe_len": 4}))
+    argv = ["--rules", "--model_name", "x", "--checkpoint", "x", "--out_run", str(tmp_path / "rs"),
+            "--data", "x", "--stories", "8", "--batch", "2", "--chunks", str(N), "--seq_len", str(L),
+            "--start_row", "0"]
+    rc = sel.main(argv)
+    rep = json.loads((tmp_path / "rs" / "keep_rules.json").read_text())
+    assert len(sel.GRID) == 15 and len(sel.RULES) == 18                  # rr0.75 = the fixed rr arm
+    assert set(rep["report_vs_novel3"]) == {"novel3", "start", *sel.RULES}
+    assert rep["report_vs_novel3"]["novel3"]["text_per_tok"][0] == 0
+    assert rep["stories"] == {"choose": 4, "report": 4}
+    assert rc == (1 if rep["skip"] else 0) and rep["arms"]["tuned"] == rep["pick"]
+    with pytest.raises(SystemExit, match="already written"):
+        sel.main(argv)
+
+
+def test_tuned_pick_follows_the_preregistered_rule():
+    import select_keep_policy as sel
+
+    def story(d, gains):
+        s = {"dist": d, "n_text": 100, "novel3": {"ans": 1.0, "text": 300.0}}
+        for nm in sel.GRID:
+            g, t = gains.get(nm, (0.0, 0.0))
+            s[nm] = {"ans": 1.0 - g, "text": 300.0 + t}
+        return s
+    jit = [0.01 * ((i % 5) - 2) for i in range(40)]                     # spread, so CIs exist
+    far_win = {"rr1": (0.30, 0.0), "rr0.5": (0.50, 0.0), "rr0.875_m6": (0.20, 0.0)}
+    rows = [story(12, {k: (g + j, 0.0) for k, (g, _) in far_win.items()}) for j in jit]
+    # rr0.5 wins far but loses near answers; rr1 costs text; so rr0.875_m6 is the pick
+    rows += [story(3, {"rr0.5": (-0.2 + j, 0.0), "rr1": (j, 2.0 + 10 * j)}) for j in jit]
+    pick, table = sel.pick_tuned(rows)
+    assert not table["rr0.5"]["eligible"] and not table["rr1"]["eligible"]
+    assert pick == "rr0.875_m6" and table[pick]["objective_ans9plus"][0] == pytest.approx(-0.2)
+    assert sel.rule_sets("rr0.625_m8") == ["v2_keep_novel=3", "v2_keep_novel_mode=rr",
+                                           "v2_keep_novel_alpha=0.625", "v2_keep_novel_min_new=8"]
+
+
 # ---- policy gradient (2026-12-28, the last eviction test) ------------------
 
 def test_plackett_luce_top_k_probabilities_sum_to_one():

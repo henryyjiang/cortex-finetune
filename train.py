@@ -490,7 +490,13 @@ class CLISettings:
             #                        its memory (pm-babi-far, 2026-12-20: R at d=1
             #                        0.48 -> 0.24); the policy alone can only evict
             #                        better
+            #   v2_keep_novel_mode   "novel" (the rule above) or a ranked rule over
+            #                        every E row (buffers.py KEEP_RANKED, 2026-12-30):
+            #                        ladder | rr | global; needs v2_keep_novel
+            #   v2_keep_novel_alpha  rr: a row's cost is (rank + 0.5) * age ** alpha
+            #   v2_keep_novel_min_new  ranked: the newest chunk's top m rows forced
             v2_keep_novel=0, v2_keep_policy=False, v2_keep_lr=0.0, v2_keep_only=False,
+            v2_keep_novel_mode="novel", v2_keep_novel_alpha=0.75, v2_keep_novel_min_new=0,
             #   warm_story_rows      pack rows per story (prepare_recall_mix
             #                        --babi_span): > 1 shuffles whole stories and
             #                        keeps the memory warm inside one, empty at
