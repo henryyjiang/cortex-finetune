@@ -1,0 +1,197 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-29-2026 17:06:46
+Job ID:    17826164
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+    v2capwarm: gated_v2 and E cap 82.0 confirmed against its diag
+=== pm_read | babi | cortex-pm/pm-babi-fb/checkpoint_48558 -> eval_results/pm/limbs/pm-babi-fb ===
+    commit: 6b670f6
+
+--- [babi] policy-gradient keep tuning (3000 stories, T 8)  (17:06:49)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_keep_policy: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:07<00:07,  7.65s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:09<00:00,  4.31s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:09<00:00,  4.81s/it]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.keep_net.blocks.0.down.bias', 'cortex.prefix.keep_net.blocks.0.down.weight', 'cortex.prefix.keep_net.blocks.0.n1.bias', 'cortex.prefix.keep_net.blocks.0.n1.weight', 'cortex.prefix.keep_net.blocks.0.n2.bias', 'cortex.prefix.keep_net.blocks.0.n2.weight', 'cortex.prefix.keep_net.blocks.0.out.bias', 'cortex.prefix.keep_net.blocks.0.out.weight', 'cortex.prefix.keep_net.blocks.0.qkv.bias', 'cortex.prefix.keep_net.blocks.0.qkv.weight', 'cortex.prefix.keep_net.blocks.0.up.bias', 'cortex.prefix.keep_net.blocks.0.up.weight', 'cortex.prefix.keep_net.blocks.1.down.bias', 'cortex.prefix.keep_net.blocks.1.down.weight', 'cortex.prefix.keep_net.blocks.1.n1.bias', 'cortex.prefix.keep_net.blocks.1.n1.weight', 'cortex.prefix.keep_net.blocks.1.n2.bias', 'cortex.prefix.keep_net.blocks.1.n2.weight', 'cortex.prefix.keep_net.blocks.1.out.bias', 'cortex.prefix.keep_net.blocks.1.out.weight', 'cortex.prefix.keep_net.blocks.1.qkv.bias', 'cortex.prefix.keep_net.blocks.1.qkv.weight', 'cortex.prefix.keep_net.blocks.1.up.bias', 'cortex.prefix.keep_net.blocks.1.up.weight', 'cortex.prefix.keep_net.head.bias', 'cortex.prefix.keep_net.head.weight', 'cortex.prefix.keep_net.inp.bias', 'cortex.prefix.keep_net.inp.weight', 'cortex.prefix.keep_net.norm.bias', 'cortex.prefix.keep_net.norm.weight', 'cortex.prefix.keep_net.start', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 22 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-fb/checkpoint_48558/chkpt.pt: 31 missing / 0 unexpected keys
+[update 10, 40/3000 stories, 158s] greedy vs start +0.0008 nats, 0.2 rows moved, draws sd 0.128
+[update 20, 80/3000 stories, 317s] greedy vs start -0.0003 nats, 0.5 rows moved, draws sd 0.115
+snapshot 1 at update 25: in-sample gain +0.0002, 0.4 rows moved
+[update 30, 119/3000 stories, 474s] greedy vs start +0.0024 nats, 1.0 rows moved, draws sd 0.178
+[update 40, 160/3000 stories, 642s] greedy vs start +0.0035 nats, 0.8 rows moved, draws sd 0.145
+[update 50, 200/3000 stories, 811s] greedy vs start -0.0012 nats, 1.2 rows moved, draws sd 0.313
+snapshot 2 at update 50: in-sample gain +0.0014, 0.9 rows moved
+[update 60, 239/3000 stories, 971s] greedy vs start +0.0003 nats, 0.7 rows moved, draws sd 0.119
+[update 70, 280/3000 stories, 1140s] greedy vs start -0.0051 nats, 0.8 rows moved, draws sd 0.145
+snapshot 3 at update 75: in-sample gain -0.0020, 0.9 rows moved
+[update 80, 320/3000 stories, 1303s] greedy vs start +0.0101 nats, 1.2 rows moved, draws sd 0.094
+[update 90, 360/3000 stories, 1476s] greedy vs start +0.0018 nats, 1.0 rows moved, draws sd 0.137
+[update 100, 400/3000 stories, 1632s] greedy vs start +0.0085 nats, 0.2 rows moved, draws sd 0.240
+snapshot 4 at update 100: in-sample gain +0.0061, 0.6 rows moved
+[update 110, 439/3000 stories, 1800s] greedy vs start +0.0028 nats, 0.7 rows moved, draws sd 0.134
+[update 120, 480/3000 stories, 1979s] greedy vs start -0.0002 nats, 1.5 rows moved, draws sd 0.081
+snapshot 5 at update 125: in-sample gain +0.0085, 0.9 rows moved
+[update 130, 520/3000 stories, 2147s] greedy vs start +0.0063 nats, 1.8 rows moved, draws sd 0.322
+[update 140, 560/3000 stories, 2326s] greedy vs start +0.0101 nats, 0.8 rows moved, draws sd 0.173
+[update 150, 600/3000 stories, 2483s] greedy vs start +0.0049 nats, 1.0 rows moved, draws sd 0.050
+snapshot 6 at update 150: in-sample gain +0.0073, 1.4 rows moved
+[update 160, 640/3000 stories, 2648s] greedy vs start +0.0007 nats, 1.0 rows moved, draws sd 0.161
+[update 170, 680/3000 stories, 2817s] greedy vs start -0.0290 nats, 3.2 rows moved, draws sd 0.071
+snapshot 7 at update 175: in-sample gain -0.0116, 1.8 rows moved
+[update 180, 719/3000 stories, 2979s] greedy vs start +0.0625 nats, 2.3 rows moved, draws sd 0.232
+[update 190, 760/3000 stories, 3137s] greedy vs start +0.0385 nats, 2.8 rows moved, draws sd 0.187
+[update 200, 800/3000 stories, 3312s] greedy vs start +0.0539 nats, 2.2 rows moved, draws sd 0.208
+snapshot 8 at update 200: in-sample gain +0.0495, 3.2 rows moved
+[update 210, 840/3000 stories, 3478s] greedy vs start +0.0341 nats, 2.8 rows moved, draws sd 0.133
+[update 220, 880/3000 stories, 3643s] greedy vs start -0.0006 nats, 2.0 rows moved, draws sd 0.094
+snapshot 9 at update 225: in-sample gain +0.0153, 2.6 rows moved
+[update 230, 920/3000 stories, 3813s] greedy vs start +0.0009 nats, 2.5 rows moved, draws sd 0.066
+[update 240, 959/3000 stories, 3969s] greedy vs start +0.0000 nats, 2.3 rows moved, draws sd 0.114
+[update 250, 1000/3000 stories, 4130s] greedy vs start -0.0010 nats, 3.0 rows moved, draws sd 0.072
+snapshot 10 at update 250: in-sample gain -0.0002, 2.1 rows moved
+[update 260, 1040/3000 stories, 4304s] greedy vs start +0.0139 nats, 2.2 rows moved, draws sd 0.137
+[update 270, 1080/3000 stories, 4474s] greedy vs start +0.0134 nats, 1.5 rows moved, draws sd 0.113
+snapshot 11 at update 275: in-sample gain +0.0108, 2.5 rows moved
+[update 280, 1120/3000 stories, 4637s] greedy vs start +0.0360 nats, 1.8 rows moved, draws sd 0.123
+[update 290, 1159/3000 stories, 4790s] greedy vs start +0.0258 nats, 1.7 rows moved, draws sd 0.130
+[update 300, 1200/3000 stories, 4960s] greedy vs start -0.0005 nats, 2.5 rows moved, draws sd 0.229
+snapshot 12 at update 300: in-sample gain +0.0173, 2.1 rows moved
+[update 310, 1237/3000 stories, 5114s] greedy vs start +0.0204 nats, 2.0 rows moved, draws sd 0.095
+[update 320, 1280/3000 stories, 5281s] greedy vs start +0.0928 nats, 3.0 rows moved, draws sd 0.099
+snapshot 13 at update 325: in-sample gain +0.0568, 2.6 rows moved
+[update 330, 1320/3000 stories, 5451s] greedy vs start +0.0527 nats, 3.2 rows moved, draws sd 0.199
+[update 340, 1360/3000 stories, 5614s] greedy vs start +0.0487 nats, 3.0 rows moved, draws sd 0.116
+[update 350, 1399/3000 stories, 5779s] greedy vs start +0.0502 nats, 3.0 rows moved, draws sd 0.047
+snapshot 14 at update 350: in-sample gain +0.0501, 3.1 rows moved
+[update 360, 1439/3000 stories, 5936s] greedy vs start +0.0365 nats, 3.0 rows moved, draws sd 0.126
+[update 370, 1480/3000 stories, 6090s] greedy vs start +0.0754 nats, 2.8 rows moved, draws sd 0.402
+snapshot 15 at update 375: in-sample gain +0.0525, 2.9 rows moved
+[update 380, 1520/3000 stories, 6256s] greedy vs start +0.0307 nats, 2.0 rows moved, draws sd 0.083
+[update 390, 1560/3000 stories, 6414s] greedy vs start +0.0391 nats, 2.2 rows moved, draws sd 0.080
+[update 400, 1600/3000 stories, 6584s] greedy vs start +0.0339 nats, 3.5 rows moved, draws sd 0.147
+snapshot 16 at update 400: in-sample gain +0.0354, 2.4 rows moved
+[update 410, 1639/3000 stories, 6748s] greedy vs start +0.0655 nats, 3.3 rows moved, draws sd 0.122
+[update 420, 1680/3000 stories, 6910s] greedy vs start +0.0540 nats, 3.8 rows moved, draws sd 0.264
+snapshot 17 at update 425: in-sample gain +0.0567, 3.4 rows moved
+[update 430, 1719/3000 stories, 7085s] greedy vs start +0.0678 nats, 4.0 rows moved, draws sd 0.136
+[update 440, 1760/3000 stories, 7252s] greedy vs start +0.0516 nats, 6.8 rows moved, draws sd 0.228
+[update 450, 1800/3000 stories, 7433s] greedy vs start +0.0023 nats, 8.5 rows moved, draws sd 0.204
+snapshot 18 at update 450: in-sample gain +0.0351, 5.3 rows moved
+[update 460, 1840/3000 stories, 7591s] greedy vs start +0.0346 nats, 5.2 rows moved, draws sd 0.182
+[update 470, 1879/3000 stories, 7754s] greedy vs start +0.0528 nats, 5.7 rows moved, draws sd 0.147
+snapshot 19 at update 475: in-sample gain +0.0243, 5.3 rows moved
+[update 480, 1920/3000 stories, 7925s] greedy vs start +0.0269 nats, 2.5 rows moved, draws sd 0.193
+[update 490, 1959/3000 stories, 8088s] greedy vs start +0.0011 nats, 1.3 rows moved, draws sd 0.211
+[update 500, 2000/3000 stories, 8247s] greedy vs start -0.0010 nats, 1.5 rows moved, draws sd 0.363
+snapshot 20 at update 500: in-sample gain +0.0054, 2.4 rows moved
+[update 510, 2040/3000 stories, 8406s] greedy vs start +0.0092 nats, 2.5 rows moved, draws sd 0.166
+[update 520, 2080/3000 stories, 8570s] greedy vs start +0.0164 nats, 1.5 rows moved, draws sd 0.079
+snapshot 21 at update 525: in-sample gain +0.0031, 2.2 rows moved
+[update 530, 2119/3000 stories, 8724s] greedy vs start +0.0374 nats, 3.3 rows moved, draws sd 0.175
+[update 540, 2160/3000 stories, 8896s] greedy vs start +0.0281 nats, 4.0 rows moved, draws sd 0.206
+[update 550, 2200/3000 stories, 9054s] greedy vs start +0.0420 nats, 4.8 rows moved, draws sd 0.116
+snapshot 22 at update 550: in-sample gain +0.0355, 3.4 rows moved
+[update 560, 2238/3000 stories, 9224s] greedy vs start +0.0837 nats, 6.5 rows moved, draws sd 0.102
+[update 570, 2280/3000 stories, 9400s] greedy vs start +0.0397 nats, 5.2 rows moved, draws sd 0.120
+snapshot 23 at update 575: in-sample gain +0.0373, 6.1 rows moved
+[update 580, 2320/3000 stories, 9559s] greedy vs start +0.0855 nats, 5.8 rows moved, draws sd 0.144
+[update 590, 2359/3000 stories, 9722s] greedy vs start +0.0653 nats, 5.7 rows moved, draws sd 0.530
+[update 600, 2400/3000 stories, 9894s] greedy vs start +0.0774 nats, 5.8 rows moved, draws sd 0.332
+snapshot 24 at update 600: in-sample gain +0.0742, 6.4 rows moved
+[update 610, 2439/3000 stories, 10065s] greedy vs start +0.0083 nats, 5.3 rows moved, draws sd 0.160
+[update 620, 2479/3000 stories, 10224s] greedy vs start +0.0098 nats, 7.7 rows moved, draws sd 0.215
+snapshot 25 at update 625: in-sample gain -0.0013, 5.8 rows moved
+[update 630, 2520/3000 stories, 10383s] greedy vs start +0.0887 nats, 13.5 rows moved, draws sd 0.134
+[update 640, 2559/3000 stories, 10547s] greedy vs start +0.0773 nats, 14.0 rows moved, draws sd 0.279
+[update 650, 2599/3000 stories, 10723s] greedy vs start +0.0491 nats, 25.0 rows moved, draws sd 0.135
+snapshot 26 at update 650: in-sample gain +0.0683, 14.9 rows moved
+[update 660, 2639/3000 stories, 10887s] greedy vs start +0.0207 nats, 19.0 rows moved, draws sd 0.190
+[update 670, 2680/3000 stories, 11069s] greedy vs start +0.1506 nats, 29.5 rows moved, draws sd 0.066
+snapshot 27 at update 675: in-sample gain +0.0912, 24.5 rows moved
+[update 680, 2720/3000 stories, 11236s] greedy vs start -0.0296 nats, 28.5 rows moved, draws sd 0.111
+[update 690, 2759/3000 stories, 11401s] greedy vs start +0.1640 nats, 4.7 rows moved, draws sd 0.261
+[update 700, 2800/3000 stories, 11567s] greedy vs start +0.0492 nats, 3.8 rows moved, draws sd 0.234
+snapshot 28 at update 700: in-sample gain +0.0794, 13.3 rows moved
+[update 710, 2839/3000 stories, 11732s] greedy vs start +0.0339 nats, 3.7 rows moved, draws sd 0.229
+[update 720, 2880/3000 stories, 11897s] greedy vs start +0.0719 nats, 4.0 rows moved, draws sd 0.088
+snapshot 29 at update 725: in-sample gain +0.0536, 3.7 rows moved
+[update 730, 2920/3000 stories, 12073s] greedy vs start +0.0321 nats, 4.8 rows moved, draws sd 0.209
+[update 740, 2960/3000 stories, 12224s] greedy vs start +0.0734 nats, 3.8 rows moved, draws sd 0.095
+[update 750, 3000/3000 stories, 12395s] greedy vs start +0.0728 nats, 3.2 rows moved, draws sd 0.189
+snapshot 30 at update 750: in-sample gain +0.0649, 4.1 rows moved
+wrote cortex-pm/pm-babi-pg/epochs.pt (31 snapshots, 750 updates); the start replayed over recorded writes holds 1.000 of the rows the chain held
+=== pm_read babi (PG) finished rc=0 (20:39:17) -> cortex-pm/pm-babi-pg ===
+---------------------------------------
+Begin Slurm Epilog: Dec-29-2026 20:39:20
+Job ID:        17826164
+Array Job ID:  17826164_11
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=1-04:21:20,vmem=0,walltime=03:32:40,mem=29944020K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-03-020-11-0
+---------------------------------------
