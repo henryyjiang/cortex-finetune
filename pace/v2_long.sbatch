@@ -62,9 +62,24 @@
 # wall (REST_ONLY=1 reruns them).  Pairing is chosen on that read.
 # ============================================================================
 
+# THE FINAL RETRAIN (2026-12-31, plan_20261230 Part 1, stage 1): two runs at
+# once from @38,146, both stopping at 44,558 (CELL_STEPS 6,412 = the deleted
+# Replace's length) on the same seed-75 rows of the mix:
+#   R1 Replace-2 (Replace's recipe + ladder E eviction):
+#     sbatch --export=ALL,RUN_SUFFIX=-replace2,V2_AGE_PRIOR=0.25,V2_PAIRING=independent,KEEP_MODE=ladder,CELL_STEPS=6412 pace/v2_long.sbatch
+#   R4 control text-match (CONTROL=1 = pm_limbs' ctltext: c-chunked, no memory):
+#     sbatch --export=ALL,CONTROL=1,CELL_STEPS=6412 pace/v2_long.sbatch
+# Each still ends at the wall if slower (the control holds 8 chunks to 4); the
+# end of a link prints its next-link line with every knob filled in.
+
 cd $SLURM_SUBMIT_DIR
 export SLURM_ARRAY_TASK_ID=8                 # pm_limbs' v2capwarm
 export RUN_SUFFIX=${RUN_SUFFIX:--long}
+if [ -n "${CONTROL:-}" ]; then
+    export SLURM_ARRAY_TASK_ID=15            # pm_limbs' ctltext -> pm-ctltext
+    [ "$RUN_SUFFIX" = "-long" ] && export RUN_SUFFIX=""
+    [ -z "${KEEP_MODE:-}" ] || { echo "CONTROL=1 has no memory: no KEEP_MODE"; exit 1; }
+fi
 export LIMB_BATCH=${LIMB_BATCH:-32}
 export CELL_STEPS=${CELL_STEPS:-20000}
 export LIMB_SAVE_INTERVAL=${LIMB_SAVE_INTERVAL:-300}

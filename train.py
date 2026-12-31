@@ -179,6 +179,10 @@ class CLISettings:
     # the rows the parent never reached rather than replay them
     # (pace/pm_limbs.sbatch FROM_BABI=1, 2026-12-09).
     branch_keep_data_position: bool = False
+    # branch_keep_optimizer: a branch whose param set equals the parent's loads
+    # the parent's optimizer moments (the LRs stay this run's).  Fresh moments
+    # spiked ||g|| to 96 near update 20 and cost every 12-29 limb +0.02.
+    branch_keep_optimizer: bool = False
     parquet_dataset_max_tokens: Optional[int] = None
     ignore_past_scheduler: bool = False
     mean_recurrence_schedule: dict[float, Any] = field(
@@ -628,6 +632,8 @@ class CLISettings:
             "resume_path continues THIS run; branch_path starts a new arm from "
             "another run.  Set exactly one."
         )
+        assert self.branch_path or not self.branch_keep_optimizer, (
+            "branch_keep_optimizer only applies to a branch_path run")
         assert self.branch_path or not self.branch_keep_data_position, (
             "branch_keep_data_position only applies to a branch_path run "
             "(a resume always restores its cursor)")
@@ -1133,7 +1139,20 @@ def load_checkpoint(state, cfg, device, branch: bool = False):
                 f"branch_path={path} does not match this arm's model: "
                 f"unexpected={unexpected[:8]} non-memory missing={bad[:8]}"
             )
-        if is_main_process():
+        if cfg.branch_keep_optimizer:
+            if missing:
+                raise RuntimeError(
+                    f"branch_keep_optimizer: {path} lacks {missing[:8]}; the parent's "
+                    f"moments only fit an identical param set")
+            lrs = [{k: g[k] for k in ("lr", "initial_lr") if k in g}
+                   for g in state["optimizer"].param_groups]
+            state["optimizer"].load_state_dict(ckpt["optimizer"])   # raises on a group mismatch
+            # load_state_dict builds NEW group dicts, so re-read them here
+            for g, keep in zip(state["optimizer"].param_groups, lrs):
+                g.update(keep)                                    # this run's LRs, not the parent's
+            if is_main_process():
+                print(f"[branch] loaded weights AND optimizer moments from {path}")
+        elif is_main_process():
             print(f"[branch] loaded weights from {path}; "
                   f"{len(missing)} new memory params start fresh: {missing}")
             print("[branch] optimizer state NOT restored (param set changed); "
@@ -1465,6 +1484,9 @@ def startup(cfg: CLISettings):
                    # v2_keep_policy persists HARD too: it builds the keep net.
                    "v2_pairing", "v2_age_prior", "z_store_norm_target", "v2_keep_novel",
                    "v2_keep_policy",
+                   # the ranked rules (ladder / rr / global) persist HARD: without
+                   # them the buffer builds as novel3 behind a healthy loss
+                   "v2_keep_novel_mode", "v2_keep_novel_alpha", "v2_keep_novel_min_new",
                    "warm_p", "warm_max_chunks", "warm_story_rows", "answer_weight"):
             setattr(config, _k, cfg.cortex[_k])
         if is_main_process():
@@ -2829,6 +2851,14 @@ def train(state, device, cfg, data_start_step=1, optimizer_step=0, total_tokens_
                             cortex_diag_row["v2_n_units"] = len(_pre.score_heads)
                         if getattr(_pre, "keep_novel", 0):
                             cortex_diag_row["v2_keep_novel"] = int(_pre.keep_novel)
+                        if getattr(_pre, "keep_ranked", False):
+                            # numeric (the diag drops strings): KEEP_MODES index, ladder = 1
+                            from cortex_memory.buffers import KEEP_MODES
+                            cortex_diag_row["v2_keep_mode"] = KEEP_MODES.index(_pre.keep_mode)
+                            if _pre._e_age is not None:
+                                _age = _pre._e_age.float()
+                                cortex_diag_row["e_age_mean"] = float(_age.mean())
+                                cortex_diag_row["e_age_max"] = float(_age.max())
                         if getattr(_pre, "keep_policy", False):
                             cortex_diag_row["v2_keep_policy"] = 1
                             cortex_diag_row["v2_keep_only"] = int(cfg.cortex["v2_keep_only"])

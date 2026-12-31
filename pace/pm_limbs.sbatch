@@ -156,6 +156,24 @@
 #     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,BABI_SHARE=100,RUN_SUFFIX=-share100 pace/pm_limbs.sbatch
 #     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,BABI_SHARE=25,RUN_SUFFIX=-share25 pace/pm_limbs.sbatch
 #     sbatch --array=9 -t 4:00:00 --export=ALL,FROM_FB=1,BABI_SHARE=0,RUN_SUFFIX=-share0 pace/pm_limbs.sbatch
+#   THE FINAL RETRAIN (2026-12-31, plan_20261230 Part 1).  Stage 1 is
+#   pace/v2_long.sbatch (R1 Replace-2 = v2capwarm + KEEP_MODE=ladder; R4 =
+#   [15] ctltext, the control on the same text).  Stage 2, from those at 44,558:
+#     KEEP_MODE=ladder  E evicts by the ranked rule (--cortex.v2_keep_novel 3
+#                   --cortex.v2_keep_novel_mode ladder; buffers.py LADDER_SEATS);
+#                   v2capwarm and babi, V2_PAIRING=independent.  Z keeps its
+#                   learned score.  The gate checks v2_keep_mode in the diag.
+#     FROM_REPLACE2=1   babi from pm-v2capwarm-replace2@44558 (REPLACE2_RUN)
+#     FROM_CTLTEXT=1    babi_ctrl from pm-ctltext@44558 (CTLTEXT_RUN)
+#                   Both: 4,000 updates (stop 48558), the parent's optimizer
+#                   moments carried over (--branch_keep_optimizer; the 12-29
+#                   restart shock), and two packs in one job: the bAbI pack for
+#                   TAPER_SPLIT (3000) updates, then a resume onto TEXT_DATA
+#                   (the 0% share pack: plain text) with --reset_dataset_position.
+#                   A switch, not a gradual taper: the loader permutes a pack's
+#                   rows, so a share schedule can't be ordered inside one pack.
+#     sbatch --array=9  -t 8:00:00  --export=ALL,FROM_REPLACE2=1,KEEP_MODE=ladder,RUN_SUFFIX=-r2 pace/pm_limbs.sbatch
+#     sbatch --array=10 -t 10:00:00 --export=ALL,FROM_CTLTEXT=1,RUN_SUFFIX=-4k pace/pm_limbs.sbatch
 #   All are read against babi (same branch, pack, seed: losses pair per
 #   update) and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
 #   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
@@ -346,10 +364,10 @@ source pace/final_5b_common.sh
 OUT_DIR=${OUT_DIR:-cortex-pm}         # its own wandb project and scratch dir
 final5b_shared
 
-LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb babi_distill babi_rowdrop)
+LIMBS=(both eonly zonly edrop recall recall_ctrl lownorm carrydrop v2capwarm babi babi_ctrl babi_age babi_xb babi_distill babi_rowdrop ctltext)
 IDX=${SLURM_ARRAY_TASK_ID:-0}
 LIMB=${LIMBS[$IDX]}
-if [ -z "$LIMB" ]; then echo "no limb at index $IDX (use --array=0-14)"; exit 0; fi
+if [ -z "$LIMB" ]; then echo "no limb at index $IDX (use --array=0-15)"; exit 0; fi
 # babi branches the 48 h v2 run, so it is rebuilt with that run's knobs
 # (score-head count = pairing; a mismatch would not load) and its step.
 case "$LIMB" in babi|babi_age|babi_xb|babi_distill|babi_rowdrop) IS_BABI=1 ;; *) IS_BABI="" ;; esac
@@ -451,6 +469,34 @@ if [ -n "$WRITE_LOCAL" ] || [ "$WRITE_W" != "16" ]; then
         echo "WRITE_LOCAL and WRITE_W together: one change per limb"; exit 1; }
     case "$WRITE_W" in 4|8|16) ;; *) echo "WRITE_W=$WRITE_W: 4 or 8 (must divide the 64 slots)"; exit 1 ;; esac
 fi
+# THE FINAL RETRAIN (header, 2026-12-31): KEEP_MODE, FROM_REPLACE2, FROM_CTLTEXT.
+KEEP_MODE=${KEEP_MODE:-}
+if [ -n "$KEEP_MODE" ]; then
+    case "$KEEP_MODE" in ladder|rr|global) ;; *) echo "KEEP_MODE=$KEEP_MODE: ladder, rr or global"; exit 1 ;; esac
+    case "$LIMB" in v2capwarm|babi) ;; *) echo "KEEP_MODE is for v2capwarm and babi, not $LIMB"; exit 1 ;; esac
+    { [ "$KEEP_NOVEL" = "0" ] && [ "$KEEP_POLICY" = "0" ] && [ -z "$AGE_POS" ]; } || {
+        echo "KEEP_MODE is its own E eviction: not with KEEP_NOVEL / KEEP_POLICY / AGE_POS"; exit 1; }
+    KEEP_NOVEL=3                      # the rule's on switch (buffers.py); the gate checks it
+fi
+FROM_REPLACE2=${FROM_REPLACE2:-}
+FROM_CTLTEXT=${FROM_CTLTEXT:-}
+REPLACE2_RUN=${REPLACE2_RUN:-pm-v2capwarm-replace2}
+CTLTEXT_RUN=${CTLTEXT_RUN:-pm-ctltext}
+TAPER_SPLIT=${TAPER_SPLIT:-3000}      # bAbI updates before plain text; 4000 = no text phase
+TEXT_DATA=${TEXT_DATA:-data/pg19fw50_babishare0_train_len4096}
+TASK2=""
+if [ -n "$FROM_REPLACE2$FROM_CTLTEXT" ]; then
+    [ -n "$FROM_REPLACE2" ] && [ -n "$FROM_CTLTEXT" ] && { echo "FROM_REPLACE2 and FROM_CTLTEXT: one per run"; exit 1; }
+    [ -n "$FROM_REPLACE2" ] && [ "$LIMB" != "babi" ] && { echo "FROM_REPLACE2=1 is babi (--array=9), not $LIMB"; exit 1; }
+    [ -n "$FROM_CTLTEXT" ] && [ "$LIMB" != "babi_ctrl" ] && { echo "FROM_CTLTEXT=1 is babi_ctrl (--array=10), not $LIMB"; exit 1; }
+    [ -z "$FROM_BABI$FROM_FB" ] || { echo "FROM_REPLACE2 / FROM_CTLTEXT: not with FROM_BABI / FROM_FB"; exit 1; }
+    [ -n "${RUN_SUFFIX:-}" ] || { echo "FROM_REPLACE2 / FROM_CTLTEXT need a RUN_SUFFIX"; exit 1; }
+    PARENT_STEP=44558
+    CELL_STEPS=${CELL_STEPS:-4000}
+    { [ "$TAPER_SPLIT" -gt 0 ] && [ "$TAPER_SPLIT" -le "$CELL_STEPS" ]; } || {
+        echo "TAPER_SPLIT=$TAPER_SPLIT must be in 1..CELL_STEPS ($CELL_STEPS)"; exit 1; }
+    TASK2=1
+fi
 
 PARENT_STEP=${PARENT_STEP:-38146}
 CELL_STEPS=${CELL_STEPS:-2000}
@@ -468,6 +514,8 @@ WARM_MAX=${WARM_MAX:-56}
 V2_AGE_PRIOR=${V2_AGE_PRIOR:-1.0}
 V2_PAIRING=${V2_PAIRING:-paired}      # independent: E and Z keep/replace apart (one score head each)
 case "$V2_PAIRING" in paired|independent) ;; *) echo "V2_PAIRING must be paired|independent, got '$V2_PAIRING'"; exit 1 ;; esac
+[ -n "$KEEP_MODE" ] && [ "$V2_PAIRING" != "independent" ] && {
+    echo "KEEP_MODE changes E's rows only: it needs V2_PAIRING=independent"; exit 1; }
 # pace/v2_long.sbatch reuses this file for a wall-limited run: it sets
 # LIMB_SAVE_INTERVAL (resumable every 2 x) and, on later links, RESUME_PATH.
 LIMB_SAVE_INTERVAL=${LIMB_SAVE_INTERVAL:--1}   # not SAVE_INTERVAL: final5b_shared defaults that to 300
@@ -492,7 +540,7 @@ MUON_L=$(python -c "print('%g' % (1e-3 * $LR_SCALE))")
 MEM_L=$(python -c "print('%g' % (5e-4 * $LR_SCALE))")
 
 case "$LIMB" in
-    recall_ctrl|babi_ctrl) PARENT_RUN=c-chunked; MICRO_BS=1 ;;
+    recall_ctrl|babi_ctrl|ctltext) PARENT_RUN=c-chunked; MICRO_BS=1 ;;
     *)           PARENT_RUN=cortex-final; MICRO_BS=2 ;;
 esac
 [ "$SPAN" != "1" ] && MICRO_BS=1
@@ -505,6 +553,8 @@ BRANCH_PATH="cortex-5b/$PARENT_RUN/checkpoint_$PARENT_STEP"
 [ -n "$IS_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-v2capwarm-long/checkpoint_$PARENT_STEP"
 [ -n "$FROM_BABI" ] && BRANCH_PATH="$OUT_DIR/pm-babi/checkpoint_$PARENT_STEP"
 [ -n "$FROM_FB" ] && BRANCH_PATH="$OUT_DIR/$FB_RUN/checkpoint_$PARENT_STEP"
+[ -n "$FROM_REPLACE2" ] && BRANCH_PATH="$OUT_DIR/$REPLACE2_RUN/checkpoint_$PARENT_STEP"
+[ -n "$FROM_CTLTEXT" ] && BRANCH_PATH="$OUT_DIR/$CTLTEXT_RUN/checkpoint_$PARENT_STEP"
 RUN_NAME=pm-${LIMB}${RUN_SUFFIX:-}
 
 [ -f "$BRANCH_PATH/chkpt.pt" ] || { echo "ERROR: no chkpt.pt under $BRANCH_PATH"; exit 1; }
@@ -521,6 +571,8 @@ fi
 # (optimizer, the fresh schedule, data cursor and step all restored).
 CHAIN="--branch_path $BRANCH_PATH --ignore_past_scheduler true"
 [ -n "$FROM_BABI" ] && CHAIN="$CHAIN --branch_keep_data_position true"
+# the final retrain: the parent's moments, no restart shock (same param set)
+[ -n "$TASK2" ] && CHAIN="$CHAIN --branch_keep_optimizer true"
 if [ -n "$RESUME_PATH" ]; then
     [ -f "$RESUME_PATH/chkpt.pt" ] || { echo "ERROR: no chkpt.pt under RESUME_PATH=$RESUME_PATH"; exit 1; }
     case "$RESUME_PATH" in
@@ -543,8 +595,21 @@ fi
 # stop fires on the last row, before the loader can run dry).
 PACK_ARGS=""
 [ -n "$FROM_BABI" ] && PACK_ARGS="--resume_rows $BABI_ROWS_READ --margin 1.0"
+if [ -n "$TASK2" ]; then
+    # two packs, one run: bAbI to SWITCH_STEP, then resume onto plain text
+    # (the loader permutes rows, so a share schedule inside one pack can't be ordered)
+    SWITCH_STEP=$(( PARENT_STEP + TAPER_SPLIT ))
+    python tools/check_pack.py --data "$DATA_PATH" --steps "$TAPER_SPLIT" \
+        --batch_size "$LIMB_BATCH" || { echo "REFUSING: bAbI pack too small"; exit 1; }
+    if [ "$SWITCH_STEP" -lt "$STOP_AT_STEP" ]; then
+        [ -d "$TEXT_DATA" ] || { echo "ERROR: no such pack: $TEXT_DATA"; exit 1; }
+        python tools/check_pack.py --data "$TEXT_DATA" --steps $(( CELL_STEPS - TAPER_SPLIT )) \
+            --batch_size "$LIMB_BATCH" || { echo "REFUSING: text pack too small"; exit 1; }
+    fi
+else
 python tools/check_pack.py --data "$DATA_PATH" --steps "$CELL_STEPS" \
     --batch_size "$LIMB_BATCH" $PACK_ARGS || { echo "REFUSING: pack too small"; exit 1; }
+fi
 if [ -n "$FROM_FB" ]; then
     PACK_WANT="--expect_far 0.5 --expect_stale 0.75"
     [ "$SPAN" != "1" ] && PACK_WANT="--span $SPAN --expect_stale 0.75"
@@ -554,7 +619,7 @@ if [ -n "$FROM_FB" ]; then
         || { echo "REFUSING: $DATA_PATH is not the pack this limb pre-registered"; exit 1; }
 fi
 
-if [ "$LIMB" = "recall_ctrl" ] || [ "$LIMB" = "babi_ctrl" ]; then
+if [ "$LIMB" = "recall_ctrl" ] || [ "$LIMB" = "babi_ctrl" ] || [ "$LIMB" = "ctltext" ]; then
     ARM_ARGS="--cortex.use_memory false"
 else
     # VERBATIM cortex_final_5b.sbatch's ARM_ARGS (tests/test_pm_limbs.py pins
@@ -592,6 +657,8 @@ else
         v2capwarm|babi|babi_age|babi_xb|babi_distill|babi_rowdrop) READ="--cortex.e_carry_read true --cortex.latent_carry_read true --cortex.e_dropout 0.0 --cortex.prefix_memory gated_v2 --cortex.v2_pairing $V2_PAIRING --cortex.e_store_norm_target $E_CAP --cortex.warm_p $WARM_P --cortex.warm_max_chunks $WARM_MAX --cortex.v2_age_prior $V2_AGE_PRIOR" ;;
         *)     READ="--cortex.e_carry_read true  --cortex.latent_carry_read true  --cortex.e_dropout 0.0" ;;
     esac
+    [ -n "$KEEP_MODE" ] && READ="$READ --cortex.v2_keep_novel_mode $KEEP_MODE"
+    [ -n "$KEEP_MODE" ] && [ "$LIMB" = "v2capwarm" ] && READ="$READ --cortex.v2_keep_novel $KEEP_NOVEL"
     case "$LIMB" in
         babi_age) READ="$READ --cortex.carry_age_pos true" ;;
         babi_xb)  READ="$READ --cortex.carry_xbatch_frac $XB_FRAC" ;;
@@ -632,15 +699,17 @@ if [ -n "${WALL_LIMITED:-}" ]; then
     echo "    wall:     python stops in $(( (WALL_SECS - SECONDS - 480) / 60 )) min" \
          "(the timeout save fires at 20 min left)"
 fi
+# $1 pack, $2 stop step, $3 chain (branch or resume flags)
+train_link() {
 $PY_PREFIX python train.py \
     --run_name $RUN_NAME \
     --out_path $OUT_DIR \
     --model_name $MODEL \
-    --preprocessed_data_path $DATA_PATH \
+    --preprocessed_data_path $1 \
     --max_length $MAX_LENGTH \
     --epochs 1 \
     --max_steps $LIMB_MAX_STEPS \
-    --stop_at_step $STOP_AT_STEP \
+    --stop_at_step $2 \
     --micro_batch_size $MICRO_BS \
     --batch_size $LIMB_BATCH \
     --optim_config.lr $LR_L \
@@ -662,8 +731,30 @@ $PY_PREFIX python train.py \
     --cortex.eos_from_tokens true \
     --cortex.diag_interval $DIAG_INTERVAL \
     $ARM_ARGS \
-    $CHAIN
-RC=$?
+    $3
+}
+if [ -z "$TASK2" ]; then
+    train_link "$DATA_PATH" "$STOP_AT_STEP" "$CHAIN"; RC=$?
+else
+    # where this link starts: the parent, or a resume inside either phase
+    AT=$PARENT_STEP; [ -n "$RESUME_PATH" ] && AT=${RESUME_PATH##*checkpoint_}
+    RC=0
+    if [ "$AT" -lt "$SWITCH_STEP" ]; then
+        echo "    phase 1:  $DATA_PATH to $SWITCH_STEP"
+        train_link "$DATA_PATH" "$SWITCH_STEP" "$CHAIN"; RC=$?
+        CHAIN="--resume_path $OUT_DIR/$RUN_NAME/checkpoint_$SWITCH_STEP --reset_dataset_position true"
+    elif [ "$AT" -eq "$SWITCH_STEP" ]; then
+        CHAIN="$CHAIN --reset_dataset_position true"
+    fi
+    if [ $RC -eq 0 ] && [ "$SWITCH_STEP" -lt "$STOP_AT_STEP" ]; then
+        [ -f "$OUT_DIR/$RUN_NAME/checkpoint_$SWITCH_STEP/chkpt.pt" ] || [ "$AT" -gt "$SWITCH_STEP" ] || {
+            echo "ERROR: phase 1 left no checkpoint_$SWITCH_STEP"; RC=1; }
+        if [ $RC -eq 0 ]; then
+            echo "    phase 2:  $TEXT_DATA to $STOP_AT_STEP ($CHAIN)"
+            train_link "$TEXT_DATA" "$STOP_AT_STEP" "$CHAIN"; RC=$?
+        fi
+    fi
+fi
 # 124 = our own stop above, the planned end of a wall-limited link
 [ -n "${WALL_LIMITED:-}" ] && [ $RC -eq 124 ] && RC=0
 echo ""
@@ -677,12 +768,15 @@ elif [ -n "${WALL_LIMITED:-}" ] && [ -n "$LAST" ]; then
     # logged update is behind where it really stopped
     echo "    wall-limited: latest resumable checkpoint $OUT_DIR/$RUN_NAME/checkpoint_$LAST"
     # the knobs that shape the model ride along: a resume rebuilds it from flags
-    echo "    next link: sbatch --export=ALL,RESUME_PATH=$OUT_DIR/$RUN_NAME/checkpoint_$LAST,V2_AGE_PRIOR=$V2_AGE_PRIOR,V2_PAIRING=$V2_PAIRING pace/v2_long.sbatch"
+    NEXT="RESUME_PATH=$OUT_DIR/$RUN_NAME/checkpoint_$LAST,RUN_SUFFIX=${RUN_SUFFIX:-},CELL_STEPS=$CELL_STEPS"
+    if [ "$LIMB" = "ctltext" ]; then NEXT="$NEXT,CONTROL=1"
+    else NEXT="$NEXT,V2_AGE_PRIOR=$V2_AGE_PRIOR,V2_PAIRING=$V2_PAIRING${KEEP_MODE:+,KEEP_MODE=$KEEP_MODE}"; fi
+    echo "    next link: sbatch --export=ALL,$NEXT pace/v2_long.sbatch"
     [ $RC -ne 0 ] && echo "    (rc=$RC: the link did not exit clean -- read the epilog before resuming)"
 else
     echo "    *** NO chkpt.pt at checkpoint_$STOP_AT_STEP -- round 2 cannot load this limb"; RC=1
 fi
-[ "$LIMB" = "recall_ctrl" ] || [ "$LIMB" = "babi_ctrl" ] && exit $RC
+case "$LIMB" in recall_ctrl|babi_ctrl|ctltext) exit $RC ;; esac    # no cortex diag to gate
 
 # ===== THE GATE: did this limb run ITS OWN condition? ======================
 # Reads the MEASURED diagnostics, never the flags (the e_carry_read lesson).
@@ -691,7 +785,7 @@ fi
 # 0.250 -> 0.264; job 16397263_9 failed on it), so there is no init to check.
 BETA0=$V2_AGE_PRIOR
 { [ -n "$IS_BABI" ] || [ -n "$RESUME_PATH" ]; } && BETA0=inherited
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" "$KEEP_NOVEL" "${AGE_POS:-0}" "$KEEP_POLICY" "$SPAN" <<'GATE'
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" "$KEEP_NOVEL" "${AGE_POS:-0}" "$KEEP_POLICY" "$SPAN" "$KEEP_MODE" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), sys.argv[7], sys.argv[8]
@@ -784,6 +878,18 @@ if keep_k:
         notes.append(f"v2_keep_novel {keep_k}: E keeps by novelty, so v2_replace_rate is Z's alone")
 elif kn:
     fails.append(f"v2_keep_novel {max(kn)} on a limb without KEEP_NOVEL")
+# KEEP_MODE (the final retrain): the ranked rule, measured from the built buffer
+keep_mode, km = sys.argv[21], vals("v2_keep_mode")
+if keep_mode:
+    want_km = {"ladder": 1, "rr": 2, "global": 3}[keep_mode]       # buffers.KEEP_MODES
+    if not km or set(km) != {want_km}:
+        fails.append(f"v2_keep_mode {sorted(set(km)) or None}, expected {{{want_km}}} ({keep_mode}): "
+                     "the rule never reached the buffer")
+    else:
+        ea = vals("e_age_max")
+        notes.append(f"E eviction {keep_mode}" + (f": oldest E row up to {max(ea):.0f} chunks" if ea else ""))
+elif km:
+    fails.append(f"v2_keep_mode {max(km)} on a limb without KEEP_MODE")
 kp = [v for v in vals("v2_keep_policy") if v]
 if sys.argv[19] != "0":
     ea, eo = vals("e_age_mean"), vals("e_share_older_8")
