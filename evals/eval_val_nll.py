@@ -267,8 +267,16 @@ def main() -> int:
     ds = load_from_disk(args.data)
     n = len(ds) if args.max_examples == 0 else min(args.max_examples, len(ds))
 
+    # EOS-padded book ends (tools/prepare_pg19_dataset.py, mask 0) are not text:
+    # scored, they moved the PG-19 lead 3x (pg19-lead-shrink-is-eos-pad-artefact)
+    padded = ({si for si in range(n) if 0 in ds[si]["attention_mask"]}
+              if "attention_mask" in ds.column_names else set())
+    if padded:
+        print(f"[val_nll] skipping {len(padded)} EOS-padded rows of {n}")
     per_sample, chunk_cols = [], [[] for _ in range(args.n_chunks)]
     for si in range(n):
+        if si in padded:
+            continue
         ids = torch.tensor(ds[si]["input_ids"], dtype=torch.long)
         if ids.numel() < args.n_chunks * 8:
             continue
@@ -312,7 +320,7 @@ def main() -> int:
                    "n_chunks": args.n_chunks, "T": args.T,
                    "dtype": args.dtype, "samples": len(per_sample),
                    "has_memory": has_memory, "carry": carry,
-                   "overrides": overrides},
+                   "overrides": overrides, "padded_rows_skipped": len(padded)},
         "nll": {"all": {"mean": m_all, "lo": lo_all, "hi": hi_all},
                 "chunk1": {"mean": m_c1, "lo": lo_c1, "hi": hi_c1},
                 "chunks2plus": {"mean": m_rest, "lo": lo_rest, "hi": hi_rest}},

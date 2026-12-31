@@ -14,6 +14,19 @@
 #SBATCH --mail-user=henryyjiang42@gmail.com
 
 # ============================================================================
+# THE FINAL RETRAIN, stage 3 (2026-12-31, plan_20261230 Part 1).  Runs:
+#   Cortex-2 = [11] RUN_SUFFIX=-r2 STOP_BABI=48558   (pm-babi-r2, ladder rebuilt
+#              from its diag), Control+Task-2 = [12] RUN_SUFFIX=-4k STOP=48558,
+#   Replace-2 = [10] RUN_SUFFIX=-replace2 STOP=44558 V2_PAIRING=independent.
+# Tier 1, the benchmarks (then tools/read_final_battery.py --cortex
+# eval_results/pm/limbs/pm-babi-r2 --control eval_results/pm/limbs/pm-babi_ctrl-4k):
+#   sbatch --array=11 -t 12:00:00 --export=ALL,RUN_SUFFIX=-r2,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+#   sbatch --array=12 -t 10:00:00 --export=ALL,RUN_SUFFIX=-4k,STOP=48558 pace/pm_limb_readout.sbatch
+#   sbatch --array=11 -t 6:00:00 --export=ALL,GSM8K_ONLY=1,RUN_SUFFIX=-r2,STOP_BABI=48558 pace/pm_limb_readout.sbatch
+#   sbatch --array=12 -t 6:00:00 --export=ALL,GSM8K_ONLY=1,RUN_SUFFIX=-4k,STOP=48558 pace/pm_limb_readout.sbatch
+# Tier 2, the paper's figures, on [11] -r2 48558: FAR, RESTORE, ANATOMY, HORIZON,
+# TRANSFER, PROBE_ONLY, CONTENT_ONLY at T 1/4/8/16 (one job each).
+# ============================================================================
 # ROUND 2 -- read every post-mortem limb IN ITS OWN CELL (score_j5.py's rule).
 #
 #   sbatch --array=0-7 pace/pm_limb_readout.sbatch
@@ -210,6 +223,13 @@ if len(k) > 1 or len(a) > 1:
     sys.exit(f"ERROR: the limb buffer changed mid-run: keep_novel {sorted(k)}, age buckets {sorted(a)}")
 if k:
     out.append(f"--set v2_keep_novel={k.pop()}")
+# 2026-12-31 (the final retrain): the ranked rule persists HARD too; without it a
+# ladder-trained run reads as novel3.  Index = cortex_memory.buffers.KEEP_MODES.
+m = {int(r["v2_keep_mode"]) for r in rows if r.get("v2_keep_mode") is not None}
+if len(m) > 1:
+    sys.exit(f"ERROR: the limb's E rule changed mid-run: v2_keep_mode {sorted(m)}")
+if m:
+    out.append(f"--set v2_keep_novel_mode={('novel', 'ladder', 'rr', 'global')[m.pop()]}")
 # 2026-12-19: the learned eviction builds its own net, so it persists HARD too
 p = {bool(r.get("v2_keep_policy")) for r in rows}
 if len(p) > 1:
@@ -311,6 +331,16 @@ if [ "${BENCH_ONLY:-}" = "1" ]; then
     echo "=== pm_read $LIMB (BENCH_ONLY) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES ==="
     exit $RC_ALL
 fi
+# GSM8K_ONLY=1 (2026-12-31, the final retrain): GSM8K alone, on any run, built
+# with that run's own SETS (BENCH_ONLY also redoes qa3 + LongMemEval, which the
+# babi battery already runs).  [10] Replace-2, [11] Cortex-2, [12] Control+Task-2.
+if [ "${GSM8K_ONLY:-}" = "1" ]; then
+    step "GSM8K 8-shot (500, T $T)"
+    python evals/eval_gsm8k.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
+        --max_examples 500 --n_shot 8 --T "$T" --out_dir "$RES/gsm8k" || RC_ALL=$?
+    echo "=== pm_read $LIMB (GSM8K_ONLY) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/gsm8k ==="
+    exit $RC_ALL
+fi
 # TRANSFER=1 (2026-12-14, long-term plan problem 4): does the carry help on
 # bAbI tasks the limb never trained on (its pack is qa1/qa2 only)?  Same
 # weights, carry vs --no_carry (the paired control); qa1 qa2 are the positive
@@ -370,11 +400,12 @@ if [ "${TRANSFER:-}" = "1" ]; then
 fi
 # PROBE_ONLY=1: evals/diag_fact_probe.py -- is a qa1 fact WRITTEN into E / Z,
 # does it SURVIVE to the question, is it READ (per-channel donor swap).  On
-# [10] v2capwarm (with RUN_SUFFIX) and [6] ref_cortex (cortex-final@38146, the
-# comparison).  Same 8 x 512 geometry as the benchmark.  ~2-4 h.
+# [10] v2capwarm (with RUN_SUFFIX), [11] babi (Cortex-2, 2026-12-31) and [6]
+# ref_cortex (cortex-final@38146, the comparison).  Same 8 x 512 geometry as the
+# benchmark.  ~2-4 h.
 if [ "${PROBE_ONLY:-}" = "1" ]; then
-    case "$LIMB" in v2capwarm|ref_cortex) ;; *)
-        echo "PROBE_ONLY=1 is for v2capwarm (--array=10) or ref_cortex (--array=6)"; exit 1 ;;
+    case "$LIMB" in v2capwarm|babi|ref_cortex) ;; *)
+        echo "PROBE_ONLY=1 is for v2capwarm (--array=10), babi (--array=11) or ref_cortex (--array=6)"; exit 1 ;;
     esac
     step "fact probe: write / survival / read, qa1 2k-16k (8 x 512, T $T)"
     python evals/diag_fact_probe.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
@@ -561,7 +592,8 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
         NSETS=""
         NOUT="$RES/far"
         if [ "${NOVEL:-}" = "1" ]; then
-            NSETS="--set v2_keep_novel=${NOVEL_K:-3}"
+            # mode reset: a ladder-trained limb's SETS carry its rule (later --set wins)
+            NSETS="--set v2_keep_novel=${NOVEL_K:-3} --set v2_keep_novel_mode=novel"
             NOUT="$RES/novel"
             if [ "${NOVEL_AGE:-}" = "1" ]; then
                 NSETS="$NSETS --set carry_age_pos=true"
@@ -569,7 +601,7 @@ if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then
             fi
             if [ "${KEEP_START:-}" = "1" ]; then
                 # the checkpoint has no keep net yet: its 31 missing keys ARE the start
-                NSETS="--set v2_keep_policy=true --allow_key_mismatch"
+                NSETS="--set v2_keep_novel=0 --set v2_keep_novel_mode=novel --set v2_keep_policy=true --allow_key_mismatch"
                 NOUT="$RES/keep_start"
             fi
             if [ -n "${RULE:-}" ]; then

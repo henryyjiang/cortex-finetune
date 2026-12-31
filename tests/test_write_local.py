@@ -216,7 +216,8 @@ def test_the_readout_rebuilds_the_write_from_the_diag(tmp_path):
     blk = r[i:r.index("exit $RC_ALL", i)]
     assert 'NOUT="$RES/far"' in blk and "one read-out per job" in blk
     # the learned eviction before any training: the only read-out that may miss keys
-    assert 'NSETS="--set v2_keep_policy=true --allow_key_mismatch"' in blk
+    # (2026-12-31: it resets a trained ranked rule first, test_final_retrain.py)
+    assert 'NSETS="--set v2_keep_novel=0 --set v2_keep_novel_mode=novel --set v2_keep_policy=true --allow_key_mismatch"' in blk
     assert r.count("--allow_key_mismatch") == 1
     i = r.index('if [ "${ANATOMY:-}" = "1" ]')
     assert i < r.index('step "val NLL pg19"')

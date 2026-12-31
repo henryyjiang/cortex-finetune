@@ -446,7 +446,12 @@ def main() -> int:
     per_rows: dict[int, list[int]] = {d: [] for d in args.depths}   # dataset row of each delta
     intact_nll: list[float] = []
     n_used = 0
-    for si in range(n):
+    # EOS-padded book ends (mask 0) are not text: skip them, as donors too
+    rows = [si for si in range(n) if "attention_mask" not in ds.column_names
+            or 0 not in ds[si]["attention_mask"]]
+    if len(rows) < n:
+        print(f"[horizon] skipping {n - len(rows)} EOS-padded rows of {n}")
+    for k_row, si in enumerate(rows):
         ids = torch.tensor(ds[si]["input_ids"], dtype=torch.long)
         if ids.numel() < args.n_chunks * 8:
             continue
@@ -467,7 +472,7 @@ def main() -> int:
 
         # The donor is another ROW's write at the same chunk index: matched
         # register, matched norms, matched column count, different content.
-        donor_row = (si + 1) % n
+        donor_row = rows[(k_row + 1) % len(rows)]
         donor_ids = torch.tensor(ds[donor_row]["input_ids"], dtype=torch.long)
         donor_xs = list(torch.chunk(donor_ids[:keep], args.n_chunks))
 

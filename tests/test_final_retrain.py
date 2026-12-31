@@ -206,3 +206,116 @@ def test_the_gate_proves_the_rule_from_the_measured_diag(tmp_path):
     assert _run_limb_gate(tmp_path, "babi", rows, keep="3", mode="rr").returncode == 1
     stray = _run_limb_gate(tmp_path, "babi", rows, keep="3")
     assert stray.returncode == 1 and "without KEEP_MODE" in stray.stdout
+
+
+# ---- stage 3: the read-out (2026-12-31) -------------------------------------------
+
+def _readout():
+    return _read("pace/pm_limb_readout.sbatch")
+
+
+def _wsets(tmp_path, rows):
+    """The read-out's buffer rebuild from the diag, run as the read-out runs it."""
+    import json
+    s = _readout()
+    i = s.index('WSETS=$(python - "cortex-pm/$LIMB_RUN/cortex_diag.jsonl" <<\'CHECK\'\n')
+    i = s.index("\n", i) + 1
+    src = s[i:s.index("\nCHECK\n", i)]
+    diag = tmp_path / "cortex_diag.jsonl"
+    diag.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return subprocess.run([sys.executable, "-c", src, str(diag)], capture_output=True, text=True)
+
+
+def test_the_readout_rebuilds_a_ladder_run_as_ladder(tmp_path):
+    from cortex_memory.buffers import KEEP_MODES
+    assert "('novel', 'ladder', 'rr', 'global')" in _readout() and KEEP_MODES == ("novel", "ladder", "rr", "global")
+    out = _wsets(tmp_path, [{"v2_keep_novel": 3, "v2_keep_mode": 1}] * 3)
+    assert out.returncode == 0, out.stderr
+    assert "--set v2_keep_novel=3" in out.stdout and "--set v2_keep_novel_mode=ladder" in out.stdout
+    novel3 = _wsets(tmp_path, [{"v2_keep_novel": 3}] * 3)                 # -farnovel: unchanged
+    assert novel3.returncode == 0 and "v2_keep_novel_mode" not in novel3.stdout
+    mixed = _wsets(tmp_path, [{"v2_keep_novel": 3, "v2_keep_mode": 1}, {"v2_keep_novel": 3, "v2_keep_mode": 2}])
+    assert mixed.returncode != 0 and "changed mid-run" in mixed.stderr
+
+
+def test_eviction_baselines_do_not_inherit_the_trained_rule():
+    s = _readout()
+    assert 'NSETS="--set v2_keep_novel=${NOVEL_K:-3} --set v2_keep_novel_mode=novel"' in s
+    assert 'NSETS="--set v2_keep_novel=0 --set v2_keep_novel_mode=novel --set v2_keep_policy=true' in s
+    # RULE appends after the reset, and the probe line puts NSETS after SETS: later --set wins
+    assert 'ladder) NSETS="$NSETS --set v2_keep_novel_mode=ladder"' in s
+    assert "$SETS $NSETS" in s
+
+
+def test_gsm8k_only_runs_on_any_limb_and_probe_only_on_babi():
+    s = _readout()
+    i = s.index('if [ "${GSM8K_ONLY:-}" = "1" ]; then')
+    blk = s[i:s.index("\nfi\n", i)]
+    assert "evals/eval_gsm8k.py" in blk and "$SETS" in blk and '"$RES/gsm8k"' in blk
+    assert "case" not in blk                                          # no limb guard
+    assert i < s.index('if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then')   # before the babi battery exits
+    assert "case \"$LIMB\" in v2capwarm|babi|ref_cortex) ;;" in s
+
+
+def test_val_nll_skips_eos_padded_rows(tmp_path, monkeypatch):
+    import importlib.util
+    import json
+    from datasets import Dataset
+    full, pad = [1] * 64, [1] * 40 + [0] * 24
+    Dataset.from_dict({"input_ids": [list(range(64))] * 3,
+                       "attention_mask": [full, pad, full]}).save_to_disk(str(tmp_path / "pack"))
+    spec = importlib.util.spec_from_file_location("evnll", os.path.join(REPO, "evals", "eval_val_nll.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    model = types.SimpleNamespace(config=types.SimpleNamespace(vocab_size=100))
+    monkeypatch.setattr(m, "load_checkpoint", lambda *a, **k: (model, None))
+    monkeypatch.setattr(m, "chain_nll", lambda *a, **k: ([1.0] * 8, 1.0))
+    out = tmp_path / "v.json"
+    monkeypatch.setattr(sys, "argv", ["x", "--model_name", "m", "--data", str(tmp_path / "pack"),
+                                      "--T", "8", "--boot", "10", "--out", str(out)])
+    m.main()
+    rec = json.load(open(out))
+    assert [r["row"] for r in rec["per_sample"]] == [0, 2]
+    assert rec["config"]["padded_rows_skipped"] == 1
+
+
+def test_horizon_skips_padded_rows_and_padded_donors():
+    s = _read("evals/eval_influence_horizon.py")
+    assert 'or 0 not in ds[si]["attention_mask"]]' in s
+    assert "donor_row = rows[(k_row + 1) % len(rows)]" in s
+
+
+def test_the_final_battery_read_pairs_every_benchmark(tmp_path, capsys):
+    import json
+    sys.path.insert(0, os.path.join(REPO, "tools"))
+    import read_final_battery as rf
+
+    def res(name, acc_shift):
+        d = tmp_path / name
+        for sub in ("mc", "gsm8k", "babilong", "longmemeval"):
+            os.makedirs(d / sub)
+        rows = [{"row": i, "nll": 2.0 + acc_shift, "per_chunk": [2.1 + acc_shift] + [2.0] * 7} for i in range(5)]
+        json.dump({"label": name, "config": {"padded_rows_skipped": 2}, "per_sample": rows},
+                  open(d / "val_nll_pg19.json", "w"))
+        mc = [{"idx": i, "correct": (i + (acc_shift > 0)) % 2 == 0} for i in range(10)]
+        json.dump({"piqa": mc}, open(d / "mc" / "records.json", "w"))
+        json.dump(mc, open(d / "gsm8k" / "records.json", "w"))
+        bl = [{"id": f"qa1/1k/{i}", "task": "qa1", "bucket": "1k", "correct": i < 3 + (acc_shift < 0),
+               "gold": "a", "candidates": ["a", "b"], "cand_nll": [1, 2], "gold_in_final_window": i % 2 == 0,
+               "in_window_rule": "story"} for i in range(6)]
+        open(d / "babilong" / "records.jsonl", "w").write("".join(json.dumps(r) + "\n" for r in bl))
+        open(d / "longmemeval" / "records.jsonl", "w").write("".join(json.dumps({**r, "id": f"q{i}"}) + "\n" for i, r in enumerate(bl)))
+        return d
+
+    c, k = res("cortex", -0.1), res("control", 0.0)
+    monkeypatch_argv = ["x", "--cortex", str(c), "--control", str(k), "--bootstrap", "50"]
+    old, sys.argv = sys.argv, monkeypatch_argv
+    try:
+        assert rf.main() == 0
+    finally:
+        sys.argv = old
+    out = capsys.readouterr().out
+    assert "chunk 1 (the tax)" in out and "diff -0.1000" in out
+    assert "piqa" in out and "McNemar" in out and "gsm8k" in out
+    assert "qa1 OUT of window" in out and "-- pmi" not in out.split("== longmemeval")[1]
+    assert "padded rows skipped 2" in out
