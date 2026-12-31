@@ -167,7 +167,7 @@ def test_keep_mode_reaches_both_limbs_and_the_gate_checks_it():
     assert 'READ="$READ --cortex.v2_keep_novel_mode $KEEP_MODE"' in s
     assert '[ "$LIMB" = "v2capwarm" ] && READ="$READ --cortex.v2_keep_novel $KEEP_NOVEL"' in s
     assert "KEEP_NOVEL=3                      # the rule's on switch" in s
-    assert '"$KEEP_POLICY" "$SPAN" "$KEEP_MODE" <<\'GATE\'' in s
+    assert '"$KEEP_POLICY" "$SPAN" "$KEEP_MODE" "$CHANNEL" <<\'GATE\'' in s
     assert 'want_km = {"ladder": 1, "rr": 2, "global": 3}' in s
     from cortex_memory.buffers import KEEP_MODES
     assert [KEEP_MODES.index(m) for m in ("ladder", "rr", "global")] == [1, 2, 3]
@@ -319,3 +319,72 @@ def test_the_final_battery_read_pairs_every_benchmark(tmp_path, capsys):
     assert "piqa" in out and "McNemar" in out and "gsm8k" in out
     assert "qa1 OUT of window" in out and "-- pmi" not in out.split("== longmemeval")[1]
     assert "padded rows skipped 2" in out
+
+
+# ---- Tier 3: channel runs, recall / interp read-outs, more book swaps (2026-12-31) --
+
+def test_a_channel_run_turns_off_exactly_one_read():
+    s = _read("pace/pm_limbs.sbatch")
+    assert 'READ=${READ/--cortex.latent_carry_read true/--cortex.latent_carry_read false}' in s
+    assert 'READ=${READ/--cortex.e_carry_read true/--cortex.e_carry_read false}' in s
+    assert 'CHANNEL is for the final task run (FROM_REPLACE2=1)' in s
+    assert "${CHANNEL:+,CHANNEL=$CHANNEL}" in s                       # rides the next link
+    # the substitution hits the babi READ string (a typo there would be a silent both-on run)
+    i = s.index("v2capwarm|babi|babi_age|babi_xb|babi_distill|babi_rowdrop) READ=")
+    line = s[i:s.index("\n", i)]
+    assert "--cortex.e_carry_read true --cortex.latent_carry_read true" in line
+
+
+def test_the_gate_checks_the_channel_from_the_measured_diag(tmp_path):
+    from test_phase1_flags import _babi_diag, _run_limb_gate
+    base = [{**r, "v2_keep_novel": 3, "v2_keep_mode": 1, "e_age_max": 14.0} for r in _babi_diag(0.0, 0)]
+    eonly = [{**r, "z_embed_ratio": 0.0} for r in base]
+    zonly = [{**r, "z_e_carry_read": 0, "z_e_spliced_norm": 0.0} for r in base]
+    for ch, good in (("eonly", eonly), ("zonly", zonly)):
+        ok = _run_limb_gate(tmp_path, "babi", good, keep="3", mode="ladder", channel=ch)
+        assert ok.returncode == 0 and "GATE PASSED" in ok.stdout, ch + ok.stdout + ok.stderr
+        bad = _run_limb_gate(tmp_path, "babi", base, keep="3", mode="ladder", channel=ch)
+        assert bad.returncode == 1, ch                                 # both channels read: refused
+    assert _run_limb_gate(tmp_path, "babi", zonly, keep="3", mode="ladder").returncode == 1
+
+
+def test_the_readout_keeps_a_trained_off_channel_off(tmp_path):
+    out = _wsets(tmp_path, [{"z_carry_read": 0, "z_e_carry_read": 1}] * 3)
+    assert out.returncode == 0 and out.stdout.split() == ["--set", "latent_carry_read=false"]
+    out = _wsets(tmp_path, [{"z_carry_read": 1, "z_e_carry_read": 0}] * 3)
+    assert out.stdout.split() == ["--set", "e_carry_read=false"]
+    assert _wsets(tmp_path, [{"z_carry_read": 1, "z_e_carry_read": 1}] * 3).stdout.strip() == ""
+    assert _wsets(tmp_path, [{"z_carry_read": 1}, {"z_carry_read": 0}]).returncode != 0
+
+
+def test_recall_only_and_interp_run_on_the_rebuilt_sets():
+    s = _readout()
+    for flag, tool, out in (("RECALL_ONLY", "evals/score_recall_probe.py", '"$RES/recall"'),
+                            ("INTERP", "evals/diag_memory_interp.py", '"$RES/$IOUT"')):
+        i = s.index(f'if [ "${{{flag}:-}}" = "1" ]; then')
+        blk = s[i:s.index("\nfi\n", i)]
+        assert tool in blk and "$SETS" in blk and out in blk, flag
+        assert i < s.index('if [ -n "$IS_BABI" ] || [ "$LIMB" = "babi_ctrl" ]; then')
+    i = s.index('if [ "${INTERP:-}" = "1" ]; then')
+    blk = s[i:s.index("\nfi\n", i)]
+    assert "--steer_demo" in blk and "IOUT=interp_zloop; IFLAG=\"--z_loop\"; IPARTS=B,F" in blk
+
+
+def test_the_steer_demo_reads_three_pairs_and_keeps_the_royal_sea_keys(monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dmi", os.path.join(REPO, "evals", "diag_memory_interp.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert m.STEER_PAIRS == (("royalty", "sea"), ("war", "farm"), ("church", "court"))
+    assert all(n in m.STEER_PASSAGES for p in m.STEER_PAIRS for n in p)
+    seen = []
+
+    def fake(model, buf, tok, form_long, vocab_text, num_steps, device, seed, A, B, *a):
+        seen.append((A, B, seed))
+        return {"note": "n", f"{A}_over_{B}": [], f"{B}_over_{A}": [], "theme_gap_full_carry": 0.0, "z_only": {}}
+    monkeypatch.setattr(m, "_steer_pair", fake)
+    out = m.steer_demo(None, None, None, None, None, 8, "cpu", 7)
+    assert [x[:2] for x in seen] == list(m.STEER_PAIRS) and {x[2] for x in seen} == {7}
+    # collect_numbers reads these four at the top level
+    assert {"royalty_over_sea", "sea_over_royalty", "theme_gap_full_carry", "z_only"} <= set(out)
+    assert set(out["pairs"]) == {"royalty_vs_sea", "war_vs_farm", "church_vs_court"}

@@ -174,6 +174,10 @@
 #                   rows, so a share schedule can't be ordered inside one pack.
 #     sbatch --array=9  -t 8:00:00  --export=ALL,FROM_REPLACE2=1,KEEP_MODE=ladder,RUN_SUFFIX=-r2 pace/pm_limbs.sbatch
 #     sbatch --array=10 -t 10:00:00 --export=ALL,FROM_CTLTEXT=1,RUN_SUFFIX=-4k pace/pm_limbs.sbatch
+#   Tier 3 (2026-12-31): Cortex-2 with one channel's read off (tab:channels; both =
+#   Cortex-2).  Branch off Replace-2 like -r2, so they can run beside it:
+#     sbatch --array=9  -t 8:00:00  --export=ALL,FROM_REPLACE2=1,KEEP_MODE=ladder,CHANNEL=eonly,RUN_SUFFIX=-r2-eonly pace/pm_limbs.sbatch
+#     sbatch --array=9  -t 8:00:00  --export=ALL,FROM_REPLACE2=1,KEEP_MODE=ladder,CHANNEL=zonly,RUN_SUFFIX=-r2-zonly pace/pm_limbs.sbatch
 #   All are read against babi (same branch, pack, seed: losses pair per
 #   update) and babi_ctrl.  L1+sel (top-k read) and memory-first are not built: build
 #   them only if Phase 0 reads INTERFERENCE / ADDRESSING-with-babi_xb-null.
@@ -497,6 +501,14 @@ if [ -n "$FROM_REPLACE2$FROM_CTLTEXT" ]; then
         echo "TAPER_SPLIT=$TAPER_SPLIT must be in 1..CELL_STEPS ($CELL_STEPS)"; exit 1; }
     TASK2=1
 fi
+# CHANNEL=eonly|zonly (2026-12-31, Tier 3): Cortex-2 with one memory channel's READ
+# off for its 4,000 task updates -- tab:channels on the final recipe (both =
+# Cortex-2 itself).  Both channels are still written; only the read is off.
+CHANNEL=${CHANNEL:-}
+if [ -n "$CHANNEL" ]; then
+    case "$CHANNEL" in eonly|zonly) ;; *) echo "CHANNEL=$CHANNEL: eonly or zonly"; exit 1 ;; esac
+    [ -n "$FROM_REPLACE2" ] || { echo "CHANNEL is for the final task run (FROM_REPLACE2=1)"; exit 1; }
+fi
 
 PARENT_STEP=${PARENT_STEP:-38146}
 CELL_STEPS=${CELL_STEPS:-2000}
@@ -658,6 +670,8 @@ else
         *)     READ="--cortex.e_carry_read true  --cortex.latent_carry_read true  --cortex.e_dropout 0.0" ;;
     esac
     [ -n "$KEEP_MODE" ] && READ="$READ --cortex.v2_keep_novel_mode $KEEP_MODE"
+    [ "$CHANNEL" = "eonly" ] && READ=${READ/--cortex.latent_carry_read true/--cortex.latent_carry_read false}
+    [ "$CHANNEL" = "zonly" ] && READ=${READ/--cortex.e_carry_read true/--cortex.e_carry_read false}
     [ -n "$KEEP_MODE" ] && [ "$LIMB" = "v2capwarm" ] && READ="$READ --cortex.v2_keep_novel $KEEP_NOVEL"
     case "$LIMB" in
         babi_age) READ="$READ --cortex.carry_age_pos true" ;;
@@ -770,7 +784,7 @@ elif [ -n "${WALL_LIMITED:-}" ] && [ -n "$LAST" ]; then
     # the knobs that shape the model ride along: a resume rebuilds it from flags
     NEXT="RESUME_PATH=$OUT_DIR/$RUN_NAME/checkpoint_$LAST,RUN_SUFFIX=${RUN_SUFFIX:-},CELL_STEPS=$CELL_STEPS"
     if [ "$LIMB" = "ctltext" ]; then NEXT="$NEXT,CONTROL=1"
-    else NEXT="$NEXT,V2_AGE_PRIOR=$V2_AGE_PRIOR,V2_PAIRING=$V2_PAIRING${KEEP_MODE:+,KEEP_MODE=$KEEP_MODE}"; fi
+    else NEXT="$NEXT,V2_AGE_PRIOR=$V2_AGE_PRIOR,V2_PAIRING=$V2_PAIRING${KEEP_MODE:+,KEEP_MODE=$KEEP_MODE}${CHANNEL:+,CHANNEL=$CHANNEL}"; fi
     echo "    next link: sbatch --export=ALL,$NEXT pace/v2_long.sbatch"
     [ $RC -ne 0 ] && echo "    (rc=$RC: the link did not exit clean -- read the epilog before resuming)"
 else
@@ -785,7 +799,7 @@ case "$LIMB" in recall_ctrl|babi_ctrl|ctltext) exit $RC ;; esac    # no cortex d
 # 0.250 -> 0.264; job 16397263_9 failed on it), so there is no init to check.
 BETA0=$V2_AGE_PRIOR
 { [ -n "$IS_BABI" ] || [ -n "$RESUME_PATH" ]; } && BETA0=inherited
-python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" "$KEEP_NOVEL" "${AGE_POS:-0}" "$KEEP_POLICY" "$SPAN" "$KEEP_MODE" <<'GATE'
+python - "$OUT_DIR/$RUN_NAME/cortex_diag.jsonl" "$LIMB" "$ZNORM_TARGET" "$CARRYDROP_P"     "$E_CAP" "$WARM_P" "$BETA0" "$V2_PAIRING" "$XB_FRAC" "$DISTILL_LAMBDA" "$DISTILL_PREV" "$DISTILL_CARRY" "$DISTILL_FROZEN" "$ROWDROP_P" "${WRITE_LOCAL:-0}" "$WRITE_W" "$KEEP_NOVEL" "${AGE_POS:-0}" "$KEEP_POLICY" "$SPAN" "$KEEP_MODE" "$CHANNEL" <<'GATE'
 import json, sys
 path, limb, target, cd_p = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 e_cap, warm_p, beta0, pairing = float(sys.argv[5]), float(sys.argv[6]), sys.argv[7], sys.argv[8]
@@ -797,19 +811,21 @@ if not rows:
     sys.exit("FAIL: cortex_diag.jsonl is empty")
 vals = lambda k: [r[k] for r in rows if r.get(k) is not None]
 fails, notes = [], []
+# the channel checks key on CHANNEL for a task run (babi CHANNEL=eonly|zonly)
+chan = (sys.argv[22] if len(sys.argv) > 22 else "") or limb
 
 ecr = {int(v) for v in vals("z_e_carry_read")}
-want = int(limb != "zonly")
+want = int(chan != "zonly")
 if ecr != {want}:
     fails.append(f"z_e_carry_read {sorted(ecr)}, expected {{{want}}}")
 esn = vals("z_e_spliced_norm")
 if not esn:
     fails.append("z_e_spliced_norm absent")
-elif limb == "zonly" and max(abs(v) for v in esn) != 0.0:
+elif chan == "zonly" and max(abs(v) for v in esn) != 0.0:
     fails.append(f"zonly spliced E rows of norm up to {max(esn):.4g}; expected EXACTLY 0")
 elif limb == "edrop" and max(esn) <= 0.0:
     fails.append("edrop spliced E norm is 0 on EVERY record: E never reached the splice")
-elif limb not in ("zonly", "edrop") and min(esn) <= 0.0:
+elif chan not in ("zonly", "edrop") and min(esn) <= 0.0:
     # edrop is exempt from the min: at mbs 2 both rows are blanked in ~1/16
     # records, so an exact 0 there is the dropout working (job 14560553_3).
     fails.append(f"{limb} spliced E norm {min(esn):.4g}: E is off on a limb that carries it")
@@ -829,7 +845,7 @@ elif limb == "lownorm":
         fails.append(f"lownorm z_embed_norm {zn[:1]}..{zn[-1:]}, expected {target}")
     else:
         notes.append(f"z_embed_norm {zn[0]:.2f}..{zn[-1]:.2f} (target {target})")
-elif limb == "eonly":
+elif chan == "eonly":
     if max(abs(v) for v in er) != 0.0:
         fails.append(f"eonly z_embed_ratio up to {max(er):.4g}; expected EXACTLY 0")
     else:

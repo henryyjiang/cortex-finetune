@@ -184,7 +184,7 @@ def test_babi_rowdrop_is_wired_through_both_launchers():
 
 
 def _run_limb_gate(tmp_path, limb, rows, p="0.5", local="0", width="16", keep="0", age="0",
-                   policy="0", span="1", mode=""):
+                   policy="0", span="1", mode="", channel=""):
     """pm_limbs.sbatch's GATE heredoc, run as the launcher runs it."""
     import json
     import subprocess
@@ -194,7 +194,7 @@ def _run_limb_gate(tmp_path, limb, rows, p="0.5", local="0", width="16", keep="0
     diag = tmp_path / "cortex_diag.jsonl"
     diag.write_text("".join(json.dumps(r) + "\n" for r in rows))
     args = [str(diag), limb, "78.9", "0.5", "82", "0.75", "inherited", "independent",
-            "0.25", "1.0", "512", "prev", "false", p, local, width, keep, age, policy, span, mode]
+            "0.25", "1.0", "512", "prev", "false", p, local, width, keep, age, policy, span, mode, channel]
     return subprocess.run([sys.executable, "-c", gate, *args], capture_output=True, text=True)
 
 

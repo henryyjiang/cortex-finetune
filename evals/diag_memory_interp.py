@@ -2024,6 +2024,48 @@ STEER_PASSAGES = {
         "tide turned, to drop anchor in the bay beyond the reef, where the "
         "fishing boats lay at their moorings and the water was calm and blue "
         "beneath the cliffs."),
+    # 2026-12-31: two more pairs, themes common in pre-1919 books, vocabularies apart
+    "war": (
+        "The regiment marched at first light, the drums beating and the colours "
+        "flying above the column. By noon the guns had opened along the ridge, and "
+        "the smoke of the cannon hung over the field so thick that the general "
+        "could not see his own lines. The cavalry formed behind the infantry, "
+        "sabres drawn, while the soldiers knelt in the trench and fired volley "
+        "after volley at the enemy's advance. The captain fell wounded, and a "
+        "sergeant took command of the company and led the charge with fixed "
+        "bayonets. When the battle ended at dusk the army held the hill, but the "
+        "surgeons worked all night among the wounded, and the dead lay in rows "
+        "beside the shattered wagons of the artillery."),
+    "farm": (
+        "The farmer was up before the sun to milk the cows and feed the pigs, and "
+        "by the time the dew had dried he and his sons were out in the wheat with "
+        "their scythes. The harvest was early that year. The barley stood golden "
+        "in the lower meadow, the orchard was heavy with apples, and the hay was "
+        "already stacked in the barn. His wife churned the butter and baked the "
+        "bread, and the girls gathered eggs from the hens and drove the geese "
+        "down to the pond. In the evening the horses were led back from the "
+        "plough, the cattle came home along the lane, and the whole family sat "
+        "down to supper while the corn waited to be carted to the mill."),
+    "church": (
+        "On Sunday the bells rang out across the parish, and the people filed "
+        "into the church in their best clothes. The vicar climbed into the pulpit "
+        "and read the scripture for the day, then preached a long sermon on sin "
+        "and repentance, on the mercy of God and the salvation of the soul. The "
+        "choir sang a hymn, the congregation knelt in prayer, and the curate "
+        "carried the chalice to the altar for the sacrament. Afterwards the "
+        "bishop, who had come from the cathedral, blessed the children of the "
+        "parish and spoke of the saints and the holy martyrs, and the faithful "
+        "went out into the churchyard, past the graves, praising the Lord."),
+    "court": (
+        "The trial opened in the crowded courtroom at ten o'clock. The judge took "
+        "his seat upon the bench, the jury was sworn, and the prisoner stood in "
+        "the dock to hear the charge of fraud read against him. Counsel for the "
+        "prosecution called his first witness, a clerk who swore that the deed "
+        "had been forged, and the barrister for the defence rose to cross-examine "
+        "him on every particular of his evidence. The magistrate's clerk took "
+        "down the testimony, the lawyers argued points of law, and the jury "
+        "listened in silence. At last the judge summed up the case, and the jury "
+        "withdrew to consider their verdict while the prisoner waited under guard."),
     "neutral": (
         "In the morning they rose early and went out together. Nobody said very "
         "much at first. After a while the talk turned to the old days, to "
@@ -2035,8 +2077,23 @@ STEER_PASSAGES = {
 }
 
 
+STEER_PAIRS = (("royalty", "sea"), ("war", "farm"), ("church", "court"))
+
+
 def steer_demo(model, buf, tok, form_long, vocab_text, num_steps, device, seed,
                probe=None, demo_ctx=None, k: int = 20) -> dict:
+    """The first pair (royalty, sea) at the top level, as before; every pair
+    under `pairs` (2026-12-31: war/farm and church/court added)."""
+    pairs = {f"{a}_vs_{b}": _steer_pair(model, buf, tok, form_long, vocab_text,
+                                        num_steps, device, seed, a, b, probe, demo_ctx, k)
+             for a, b in STEER_PAIRS}
+    out = dict(pairs["royalty_vs_sea"])
+    out["pairs"] = pairs
+    return out
+
+
+def _steer_pair(model, buf, tok, form_long, vocab_text, num_steps, device, seed,
+                A, B, probe=None, demo_ctx=None, k: int = 20) -> dict:
     """ILLUSTRATION for part F, not a statistic: read the neutral passage with
     the carry each themed passage writes as chunk 1, and list the >= 4-letter
     tokens whose mean log-prob over the neutral passage rises most under one
@@ -2052,7 +2109,7 @@ def steer_demo(model, buf, tok, form_long, vocab_text, num_steps, device, seed,
     enc = lambda s: tok(s, add_special_tokens=False)["input_ids"]  # noqa: E731
     neutral = torch.tensor(enc(STEER_PASSAGES["neutral"]))[None].to(device)
     carry = {}
-    for name in ("royalty", "sea"):
+    for name in (A, B):
         src = torch.tensor([tok.eos_token_id] + enc(STEER_PASSAGES[name]))
         torch.manual_seed(seed)
         with torch.no_grad():
@@ -2077,7 +2134,7 @@ def steer_demo(model, buf, tok, form_long, vocab_text, num_steps, device, seed,
         return torch.log_softmax(lg, dim=-1).mean(0)
 
     long_only = lambda x: x.masked_fill(form_long.to(device) < 0, float("nan"))  # noqa: E731
-    d = long_only(read(carry["royalty"]) - read(carry["sea"]))
+    d = long_only(read(carry[A]) - read(carry[B]))
 
     def top(x):
         v, i = x.nan_to_num(float("-inf")).topk(k)
@@ -2085,9 +2142,9 @@ def steer_demo(model, buf, tok, form_long, vocab_text, num_steps, device, seed,
 
     out = {"note": "illustration only: one passage pair, one neutral passage; "
                    "delta = mean log-prob over the neutral passage under the "
-                   "royalty carry minus under the sea carry, >= 4-letter tokens",
-           "passages": STEER_PASSAGES,
-           "royalty_over_sea": top(d), "sea_over_royalty": top(-d)}
+                   f"{A} carry minus under the {B} carry, >= 4-letter tokens",
+           "passages": {n: STEER_PASSAGES[n] for n in (A, B, "neutral")},
+           f"{A}_over_{B}": top(d), f"{B}_over_{A}": top(-d)}
     if probe is not None:
         roy = d.nan_to_num(float("-inf")).topk(k).indices
         sea = (-d).nan_to_num(float("-inf")).topk(k).indices
@@ -2095,12 +2152,12 @@ def steer_demo(model, buf, tok, form_long, vocab_text, num_steps, device, seed,
         out["theme_gap_full_carry"] = gap(d)
         out["z_only"] = {}
         for reg, blk in Z_REGIMES:
-            dz = long_only(sum(read(splice_z(carry[b], carry["royalty"]), blk)
-                               - read(splice_z(carry[b], carry["sea"]), blk)
-                               for b in ("royalty", "sea")) / 2)
+            dz = long_only(sum(read(splice_z(carry[b], carry[A]), blk)
+                               - read(splice_z(carry[b], carry[B]), blk)
+                               for b in (A, B)) / 2)
             out["z_only"][reg] = {"theme_gap": gap(dz),
-                                  "royalty_over_sea": top(dz),
-                                  "sea_over_royalty": top(-dz)}
+                                  f"{A}_over_{B}": top(dz),
+                                  f"{B}_over_{A}": top(-dz)}
     return out
 
 
@@ -2502,19 +2559,20 @@ def print_report(rep, probe) -> None:
                           f"[{_f(s.get('lo'), '+.4f')}, {_f(s.get('hi'), '+.4f')}]"
                           f"{s.get('n', 0):>4}{sig}")
     if "steer_demo" in rep:
-        sd = rep["steer_demo"]
-        print(f"\n  steer demo ({sd['note']})")
-        print("    royalty carry > sea carry: "
-              + ", ".join(f"{w.strip()} {d:+.2f}" for w, d in sd["royalty_over_sea"]))
-        print("    sea carry > royalty carry: "
-              + ", ".join(f"{w.strip()} {d:+.2f}" for w, d in sd["sea_over_royalty"]))
-        if "z_only" in sd:
-            print(f"    Z-only swap, theme_gap (full carry "
-                  f"{sd['theme_gap_full_carry']:+.3f}):")
-            for reg, z in sd["z_only"].items():
-                print(f"      {reg:<7}{z['theme_gap']:+.3f}  royalty Z > sea Z: "
-                      + ", ".join(f"{w.strip()} {d:+.2f}"
-                                  for w, d in z["royalty_over_sea"][:10]))
+        for name, sd in rep["steer_demo"].get("pairs", {"royalty_vs_sea": rep["steer_demo"]}).items():
+            A, B = name.split("_vs_")
+            print(f"\n  steer demo {name} ({sd['note']})")
+            print(f"    {A} carry > {B} carry: "
+                  + ", ".join(f"{w.strip()} {d:+.2f}" for w, d in sd[f"{A}_over_{B}"]))
+            print(f"    {B} carry > {A} carry: "
+                  + ", ".join(f"{w.strip()} {d:+.2f}" for w, d in sd[f"{B}_over_{A}"]))
+            if "z_only" in sd:
+                print(f"    Z-only swap, theme_gap (full carry "
+                      f"{sd['theme_gap_full_carry']:+.3f}):")
+                for reg, z in sd["z_only"].items():
+                    print(f"      {reg:<7}{z['theme_gap']:+.3f}  {A} Z > {B} Z: "
+                          + ", ".join(f"{w.strip()} {d:+.2f}"
+                                      for w, d in z[f"{A}_over_{B}"][:10]))
     if "G" in rep:
         Gr = rep["G"]
         print("\nG. soft carry-attention scaling: log(alpha) on every real->carried "

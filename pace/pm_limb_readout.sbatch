@@ -26,6 +26,9 @@
 #   sbatch --array=12 -t 6:00:00 --export=ALL,GSM8K_ONLY=1,RUN_SUFFIX=-4k,STOP=48558 pace/pm_limb_readout.sbatch
 # Tier 2, the paper's figures, on [11] -r2 48558: FAR, RESTORE, ANATOMY, HORIZON,
 # TRANSFER, PROBE_ONLY, CONTENT_ONLY at T 1/4/8/16 (one job each).
+# Tier 3 (optional): INTERP=1 and INTERP=1,Z_LOOP=1 on -r2 (book swaps, tab:steer);
+# tab:channels = default battery + RECALL_ONLY=1 on -r2-eonly / -r2-zonly
+# (pm_limbs CHANNEL=...), plus RECALL_ONLY=1 on -r2 for "both".
 # ============================================================================
 # ROUND 2 -- read every post-mortem limb IN ITS OWN CELL (score_j5.py's rule).
 #
@@ -238,6 +241,14 @@ if p == {True}:
     out.append("--set v2_keep_policy=true")
 if a and a != {0}:
     out.append("--set carry_age_pos=true")
+# 2026-12-31 (Tier 3, CHANNEL=eonly|zonly): a channel whose read was off in training
+# stays off (z_carry_read = Z's read, z_e_carry_read = E's)
+for key, flag in (("z_carry_read", "latent_carry_read"), ("z_e_carry_read", "e_carry_read")):
+    on = {bool(r[key]) for r in rows if r.get(key) is not None}
+    if len(on) > 1:
+        sys.exit(f"ERROR: the limb's {flag} changed mid-run")
+    if on == {False}:
+        out.append(f"--set {flag}=false")
 print(" ".join(out))
 CHECK
 ) || exit 1
@@ -339,6 +350,33 @@ if [ "${GSM8K_ONLY:-}" = "1" ]; then
     python evals/eval_gsm8k.py --model_name "$MODEL" --checkpoint "$CKPT" $SETS \
         --max_examples 500 --n_shot 8 --T "$T" --out_dir "$RES/gsm8k" || RC_ALL=$?
     echo "=== pm_read $LIMB (GSM8K_ONLY) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/gsm8k ==="
+    exit $RC_ALL
+fi
+# RECALL_ONLY=1 (2026-12-31, Tier 3): the code-word recall probe alone (tab:channels'
+# recall row), on -r2 and the CHANNEL runs -r2-eonly / -r2-zonly.
+if [ "${RECALL_ONLY:-}" = "1" ]; then
+    step "recall probe (T $T)"
+    python evals/score_recall_probe.py --model_name "$MODEL" --checkpoint "$CKPT" \
+        $SETS --data "$RECALL_VAL" --T "$T" --max_rows 400 --dtype float32 \
+        --out_dir "$RES/recall" || RC_ALL=$?
+    echo "=== pm_read $LIMB (RECALL_ONLY) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/recall ==="
+    exit $RC_ALL
+fi
+# INTERP=1 (2026-12-31, Tier 3): pm_probe's memory interp on a read-out run, so it
+# gets the run's own rebuilt buffer (pm_probe can't: it would read ladder as novel3).
+#   default  parts A-G + the steer demo -> $RES/interp     (steer_lift, blocking map)
+#   Z_LOOP=1 parts B,F + --z_loop       -> $RES/interp_zloop (tab:steer's Z rows,
+#            Z blocked / readable only in the loop or coda)
+if [ "${INTERP:-}" = "1" ]; then
+    [ -n "$SETS" ] || { echo "INTERP=1 needs a memory run, not $LIMB"; exit 1; }
+    IOUT=interp; IFLAG=""; IPARTS=A,B,C,D,E,F,G
+    [ "${Z_LOOP:-0}" = "1" ] && { IOUT=interp_zloop; IFLAG="--z_loop"; IPARTS=B,F; }
+    step "memory interp ($IPARTS $IFLAG, T $T)"
+    python evals/diag_memory_interp.py --model_name "$MODEL" --checkpoint "$CKPT" \
+        $SETS --data "$PG19_VAL" --n_chunks 8 --T "$T" --max_rows 24 \
+        --parts "$IPARTS" --steer_demo $IFLAG --dtype float32 --seed 1234 --boot 2000 \
+        --out_dir "$RES/$IOUT" || RC_ALL=$?
+    echo "=== pm_read $LIMB (INTERP) finished rc=$RC_ALL ($(date +%H:%M:%S)) -> $RES/$IOUT ==="
     exit $RC_ALL
 fi
 # TRANSFER=1 (2026-12-14, long-term plan problem 4): does the carry help on
