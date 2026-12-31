@@ -1,0 +1,268 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-30-2026 15:17:01
+Job ID:    17919855
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+    v2capwarm: gated_v2 and E cap 82.0 confirmed against its diag
+=== pm_read | babi | cortex-pm/pm-babi-fb/checkpoint_48558 -> eval_results/pm/limbs/pm-babi-fb ===
+    commit: ff9549e
+
+--- [babi] novelty rules + round-robin grid by real forwards (600 fresh stories, T 8)  (15:17:03)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_keep_policy: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.40s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:01<00:00,  1.42it/s]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.keep_net.blocks.0.down.bias', 'cortex.prefix.keep_net.blocks.0.down.weight', 'cortex.prefix.keep_net.blocks.0.n1.bias', 'cortex.prefix.keep_net.blocks.0.n1.weight', 'cortex.prefix.keep_net.blocks.0.n2.bias', 'cortex.prefix.keep_net.blocks.0.n2.weight', 'cortex.prefix.keep_net.blocks.0.out.bias', 'cortex.prefix.keep_net.blocks.0.out.weight', 'cortex.prefix.keep_net.blocks.0.qkv.bias', 'cortex.prefix.keep_net.blocks.0.qkv.weight', 'cortex.prefix.keep_net.blocks.0.up.bias', 'cortex.prefix.keep_net.blocks.0.up.weight', 'cortex.prefix.keep_net.blocks.1.down.bias', 'cortex.prefix.keep_net.blocks.1.down.weight', 'cortex.prefix.keep_net.blocks.1.n1.bias', 'cortex.prefix.keep_net.blocks.1.n1.weight', 'cortex.prefix.keep_net.blocks.1.n2.bias', 'cortex.prefix.keep_net.blocks.1.n2.weight', 'cortex.prefix.keep_net.blocks.1.out.bias', 'cortex.prefix.keep_net.blocks.1.out.weight', 'cortex.prefix.keep_net.blocks.1.qkv.bias', 'cortex.prefix.keep_net.blocks.1.qkv.weight', 'cortex.prefix.keep_net.blocks.1.up.bias', 'cortex.prefix.keep_net.blocks.1.up.weight', 'cortex.prefix.keep_net.head.bias', 'cortex.prefix.keep_net.head.weight', 'cortex.prefix.keep_net.inp.bias', 'cortex.prefix.keep_net.inp.weight', 'cortex.prefix.keep_net.norm.bias', 'cortex.prefix.keep_net.norm.weight', 'cortex.prefix.keep_net.start', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 22 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-fb/checkpoint_48558/chkpt.pt: 31 missing / 0 unexpected keys
+[choose 4/300] 20s
+[choose 8/300] 41s
+[choose 12/300] 60s
+[choose 14/300] 72s
+[choose 18/300] 92s
+[choose 21/300] 108s
+[choose 25/300] 128s
+[choose 29/300] 147s
+[choose 32/300] 163s
+[choose 36/300] 183s
+[choose 40/300] 202s
+[choose 44/300] 223s
+[choose 48/300] 243s
+[choose 52/300] 263s
+[choose 56/300] 283s
+[choose 60/300] 303s
+[choose 64/300] 324s
+[choose 67/300] 339s
+[choose 71/300] 359s
+[choose 74/300] 374s
+[choose 78/300] 394s
+[choose 82/300] 414s
+[choose 86/300] 434s
+[choose 89/300] 449s
+[choose 93/300] 469s
+[choose 96/300] 485s
+[choose 100/300] 505s
+[choose 104/300] 525s
+[choose 108/300] 547s
+[choose 112/300] 567s
+[choose 116/300] 587s
+[choose 120/300] 607s
+[choose 124/300] 628s
+[choose 128/300] 648s
+[choose 132/300] 669s
+[choose 136/300] 689s
+[choose 140/300] 709s
+[choose 144/300] 729s
+[choose 147/300] 746s
+[choose 151/300] 766s
+[choose 155/300] 786s
+[choose 159/300] 807s
+[choose 163/300] 827s
+[choose 167/300] 847s
+[choose 169/300] 859s
+[choose 173/300] 879s
+[choose 177/300] 899s
+[choose 181/300] 919s
+[choose 185/300] 939s
+[choose 188/300] 954s
+[choose 192/300] 974s
+[choose 196/300] 995s
+[choose 200/300] 1016s
+[choose 204/300] 1036s
+[choose 208/300] 1055s
+[choose 212/300] 1075s
+[choose 216/300] 1095s
+[choose 219/300] 1111s
+[choose 223/300] 1131s
+[choose 227/300] 1151s
+[choose 231/300] 1171s
+[choose 235/300] 1191s
+[choose 239/300] 1212s
+[choose 243/300] 1232s
+[choose 246/300] 1249s
+[choose 248/300] 1262s
+[choose 252/300] 1283s
+[choose 256/300] 1303s
+[choose 260/300] 1323s
+[choose 264/300] 1343s
+[choose 268/300] 1364s
+[choose 272/300] 1384s
+[choose 276/300] 1406s
+[choose 280/300] 1428s
+[choose 284/300] 1448s
+choose: the start replayed over recorded writes holds 1.000 of the rows the chain held
+[report 4/300] 20s
+[report 8/300] 40s
+[report 12/300] 60s
+[report 16/300] 80s
+[report 20/300] 100s
+[report 24/300] 120s
+[report 28/300] 140s
+[report 32/300] 160s
+[report 36/300] 180s
+[report 40/300] 200s
+[report 44/300] 220s
+[report 48/300] 240s
+[report 52/300] 260s
+[report 56/300] 279s
+[report 60/300] 299s
+[report 63/300] 314s
+[report 67/300] 334s
+[report 71/300] 354s
+[report 75/300] 373s
+[report 77/300] 385s
+[report 81/300] 405s
+[report 85/300] 425s
+[report 89/300] 445s
+[report 91/300] 456s
+[report 94/300] 471s
+[report 98/300] 491s
+[report 102/300] 511s
+[report 106/300] 530s
+[report 110/300] 550s
+[report 114/300] 570s
+[report 117/300] 585s
+[report 121/300] 605s
+[report 125/300] 625s
+[report 129/300] 644s
+[report 133/300] 664s
+[report 137/300] 683s
+[report 140/300] 699s
+[report 144/300] 719s
+[report 147/300] 734s
+[report 151/300] 754s
+[report 155/300] 774s
+[report 159/300] 794s
+[report 163/300] 814s
+[report 167/300] 833s
+[report 170/300] 849s
+[report 174/300] 868s
+[report 178/300] 888s
+[report 181/300] 903s
+[report 184/300] 919s
+[report 188/300] 939s
+[report 192/300] 959s
+[report 196/300] 979s
+[report 200/300] 998s
+[report 204/300] 1019s
+[report 208/300] 1038s
+[report 212/300] 1058s
+[report 216/300] 1078s
+[report 218/300] 1090s
+[report 220/300] 1101s
+[report 222/300] 1113s
+[report 226/300] 1133s
+[report 230/300] 1152s
+[report 233/300] 1168s
+[report 237/300] 1187s
+[report 241/300] 1207s
+[report 245/300] 1227s
+[report 249/300] 1247s
+[report 252/300] 1262s
+[report 256/300] 1282s
+[report 260/300] 1302s
+[report 264/300] 1321s
+[report 268/300] 1341s
+[report 272/300] 1361s
+[report 276/300] 1381s
+[report 278/300] 1393s
+report: the start replayed over recorded writes holds 1.000 of the rows the chain held
+
+choosing half, grid vs novel3 (answers 9+ back = objective; eligible = 0-8 and text within bar):
+  rr0.5       9+ -0.0660  0-8 hi +0.0955  text hi +0.02505/tok  -
+  rr0.5_m6    9+ -0.0660  0-8 hi +0.0955  text hi +0.02505/tok  -
+  rr0.5_m8    9+ -0.0598  0-8 hi +0.0923  text hi +0.02607/tok  -
+  rr0.625     9+ -0.0549  0-8 hi +0.0953  text hi +0.01994/tok  -
+  rr0.625_m6  9+ -0.0549  0-8 hi +0.0953  text hi +0.01994/tok  -
+  rr0.625_m8  9+ -0.0549  0-8 hi +0.0953  text hi +0.01994/tok  -
+  rr0.875     9+ -0.0537  0-8 hi +0.0924  text hi +0.01327/tok  -
+  rr0.875_m6  9+ -0.0537  0-8 hi +0.0924  text hi +0.01327/tok  -
+  rr0.875_m8  9+ -0.0537  0-8 hi +0.0924  text hi +0.01327/tok  -
+  rr0.75      9+ -0.0488  0-8 hi +0.0917  text hi +0.01873/tok  -
+  rr0.75_m6   9+ -0.0488  0-8 hi +0.0917  text hi +0.01873/tok  -
+  rr0.75_m8   9+ -0.0488  0-8 hi +0.0917  text hi +0.01873/tok  -
+  rr1         9+ -0.0337  0-8 hi +0.0496  text hi -0.00189/tok  -
+  rr1_m6      9+ -0.0337  0-8 hi +0.0496  text hi -0.00189/tok  -
+  rr1_m8      9+ -0.0337  0-8 hi +0.0496  text hi -0.00189/tok  -
+
+reporting half: nats against `novel3` (negative = better), mean [95% CI] n
+  start         text_per_tok +0.002 [+0.000,+0.004] n=278  ans 0-4 +0.043 [-0.021,+0.108] n=132  ans 5-8 +0.017 [-0.098,+0.132] n=68  ans 9-16 +0.011 [-0.090,+0.111] n=63  ans 17- -0.037 [-0.292,+0.217] n=15  ans 0-8 +0.034 [-0.023,+0.092] n=200  ans 9- +0.002 [-0.093,+0.096] n=78
+  ladder        text_per_tok +0.007 [+0.005,+0.009] n=278  ans 0-4 +0.043 [-0.021,+0.107] n=132  ans 5-8 +0.015 [-0.100,+0.129] n=68  ans 9-16 +0.016 [-0.081,+0.112] n=63  ans 17- -0.060 [-0.310,+0.189] n=15  ans 0-8 +0.034 [-0.024,+0.091] n=200  ans 9- +0.001 [-0.090,+0.092] n=78
+  rr            text_per_tok +0.020 [+0.018,+0.022] n=278  ans 0-4 +0.045 [-0.015,+0.105] n=132  ans 5-8 +0.021 [-0.075,+0.116] n=68  ans 9-16 -0.014 [-0.097,+0.068] n=63  ans 17- +0.027 [-0.119,+0.173] n=15  ans 0-8 +0.037 [-0.014,+0.088] n=200  ans 9- -0.006 [-0.078,+0.066] n=78
+  global        text_per_tok +0.020 [+0.017,+0.023] n=278  ans 0-4 +0.037 [-0.024,+0.098] n=132  ans 5-8 +0.018 [-0.068,+0.105] n=68  ans 9-16 -0.005 [-0.092,+0.082] n=63  ans 17- +0.043 [-0.136,+0.222] n=15  ans 0-8 +0.031 [-0.019,+0.080] n=200  ans 9- +0.004 [-0.074,+0.082] n=78
+
+tuned arm: none -> SKIPPED: no grid setting is eligible
+=== pm_read babi (RULES_SELECT) finished rc=1 (16:04:58) -> eval_results/pm/limbs/pm-babi-fb/rules_select ===
+---------------------------------------
+Begin Slurm Epilog: Dec-30-2026 16:04:59
+Job ID:        17919855
+Array Job ID:  17919855_11
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=06:24:32,vmem=0,walltime=00:48:04,mem=15047792K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-03-018-14-0
+---------------------------------------

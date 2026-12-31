@@ -1,0 +1,218 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-30-2026 13:42:40
+Job ID:    17919817
+User ID:   hjiang420
+Account:   gts-aivanova7-lab
+Job name:  pm_read
+Partition: gpu-h200
+QOS:       inferno
+---------------------------------------
+    v2capwarm: gated_v2 and E cap 82.0 confirmed against its diag
+=== pm_read | babi | cortex-pm/pm-babi-fb/checkpoint_48558 -> eval_results/pm/limbs/pm-babi-fb ===
+    commit: ff9549e
+
+--- [babi] fact probe in the buffer (--set v2_keep_novel=3 --set v2_keep_novel_mode=global --set v2_keep_novel_min_new=6), qa1 2k-16k (8 x 512, T 8)  (13:42:43)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_keep_novel: '<absent>' -> 3  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_keep_novel_mode: '<absent>' -> 'global'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_keep_novel_min_new: '<absent>' -> 6  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 184.17it/s]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-fb/checkpoint_48558/chkpt.pt: 0 missing / 0 unexpected keys
+[arm] PrefixGatedBufferV2 n_vec=16 n_slots=64 dual=True hidden=2048
+[restore veto] re-put kept fact row vs stored carry: {'e': 2.471218749633408e-07, 'z': 2.471218749633408e-07}
+[2k] 200 items  (465s)
+[4k] 200 items  (1235s)
+[8k] 200 items  (2264s)
+[16k] 200 items  (3765s)
+
+== fact probe: 800 qa1 items, chance 0.167 ==
+  text_bag           acc 0.426  (n=800, majority 0.179, l2=0.001)
+  e_write            acc 0.237  (n=800, majority 0.179, l2=0.0001)
+  shuffled_e_write   acc 0.180  (n=800, majority 0.179, l2=0.1)
+  e_slot             acc 0.371  (n=800, majority 0.179, l2=0.1)
+  shuffled_e_slot    acc 0.205  (n=800, majority 0.179, l2=0.001)
+  final_e            acc 0.164  (n=800, majority 0.179, l2=0.0001)
+  e_prev             acc 0.188  (n=766, majority 0.184, l2=0.1)
+  final_e_fact       acc 0.288  (n=791, majority 0.180, l2=0.0001)
+  z_write            acc 0.201  (n=800, majority 0.179, l2=0.1)
+  z_slot             acc 0.331  (n=800, majority 0.179, l2=0.0001)
+  shuffled_z_slot    acc 0.203  (n=800, majority 0.179, l2=0.0001)
+  final_z            acc 0.161  (n=800, majority 0.179, l2=0.1)
+  z_prev             acc 0.167  (n=766, majority 0.184, l2=0.1)
+  final_z_fact       acc 0.191  (n=665, majority 0.185, l2=0.01)
+  survival e: provenance valid=True (min cos 1.0000)
+     dist    1: 15.4/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 5.7/16 fact rows left, any 0.99  (n=328)
+     dist  5-8: 5.3/16 fact rows left, any 0.98  (n=177)
+     dist   9+: 2.9/16 fact rows left, any 0.97  (n=139)
+  survival z: provenance valid=True (min cos 1.0000)
+     dist    1: 15.8/16 fact rows left, any 1.00  (n=156)
+     dist  2-4: 11.6/16 fact rows left, any 1.00  (n=328)
+     dist  5-8: 3.0/16 fact rows left, any 0.81  (n=177)
+     dist   9+: 0.7/16 fact rows left, any 0.27  (n=139)
+  own - nocarry gold margin -0.006 [-0.084, +0.071] (negative = the carry helps)
+  swap e    shift +0.704 [+0.616, +0.800]  picks donor 0.324 (own carry 0.139)
+  swap z    shift +0.020 [+0.008, +0.032]  picks donor 0.141 (own carry 0.139)
+  swap both shift +0.713 [+0.628, +0.808]  picks donor 0.318 (own carry 0.139)
+  skipped: {'fact_in_window': 182, 'fact_straddles_chunk': 12}
+
+== oracle retention: 800 items with a donor and the fact in the window (no-fact-row items included), W=16 ==
+  R = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]; K = fact rows per channel the question reads
+  own    all: +0.26 [+0.22,+0.30] top1 0.31 (n=800)   1: +0.36 [+0.27,+0.43] top1 0.40 (n=156)   2-4: +0.21 [+0.14,+0.27] top1 0.24 (n=328)   5-8: +0.25 [+0.16,+0.33] top1 0.31 (n=177)   9+: +0.30 [+0.21,+0.38] top1 0.35 (n=139)
+  K=16   all: +0.32 [+0.28,+0.36] top1 0.34 (n=800)   1: +0.36 [+0.27,+0.44] top1 0.41 (n=156)   2-4: +0.27 [+0.20,+0.33] top1 0.29 (n=328)   5-8: +0.32 [+0.24,+0.40] top1 0.37 (n=177)   9+: +0.37 [+0.29,+0.45] top1 0.37 (n=139)
+  far    R_W(5-8) / R_W(1) = 0.89 [0.62, 1.26]
+  quorum R_4(1) / R_W(1) = n/a
+  restores that evicted an earlier move of the same person: {'16': 0.2625}
+  skips: {}
+  READING (pre-registered 2026-12-05, {'RESTORE_KEEP': 0.8, 'RESTORE_AGE': 0.5, 'QUORUM_K': 4, 'QUORUM_FRAC': 0.5}):
+    RETENTION: far 0.89 >= 0.8 -- with its rows back a 5-8 fact is read about as well as a d=1 fact; the far failure is survival -> a horizon limb; QUORUM n/a
+-> eval_results/pm/limbs/pm-babi-fb/rule_global  (6631s)
+=== pm_read babi (rule_global) finished rc=0 (15:33:22) -> eval_results/pm/limbs/pm-babi-fb/rule_global ===
+
+--- [babi] fact probe in the buffer (--set v2_keep_novel=3 --set v2_keep_novel_mode=global --set v2_keep_novel_min_new=6), qa1 32k (64 chunks of 512, T 8)  (15:33:22)
+[cortex] OVERRIDE config.use_memory: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.memory_slots: '<absent>' -> 0  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.prefix_memory: '<absent>' -> 'gated_v2'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_vecs: '<absent>' -> 16  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_slots: '<absent>' -> 64  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_route: '<absent>' -> 'ring'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.accum_max: '<absent>' -> 128  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry_read: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_norm: '<absent>' -> 'tanh'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_init: '<absent>' -> 'zero'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.gate_fill: '<absent>' -> 'grow'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_carry: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_rule: '<absent>' -> 'absolute'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_lo: '<absent>' -> 1  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_depth_hi: '<absent>' -> 9  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_renorm: '<absent>' -> 'none'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_tok_pool: '<absent>' -> 4  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_encoding: '<absent>' -> 'staggered_state'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_embed_frozen: '<absent>' -> True  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_s0_read: '<absent>' -> False  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read: '<absent>' -> 'embeds'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm: '<absent>' -> 'rms'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.latent_read_znorm_target: '<absent>' -> '78.9'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_pairing: '<absent>' -> 'independent'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.e_store_norm_target: '<absent>' -> 82  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_keep_novel: '<absent>' -> 3  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_keep_novel_mode: '<absent>' -> 'global'  (NOT what this checkpoint trained with unless they match)
+[cortex] OVERRIDE config.v2_keep_novel_min_new: '<absent>' -> 6  (NOT what this checkpoint trained with unless they match)
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Random Initialization not implemented.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 189.27it/s]
+Some weights of RavenForCausalLM were not initialized from the model checkpoint at ckpts/olmo-retrofit-cortex and are newly initialized: ['cortex.latent_embed.proj.weight', 'cortex.prefix.age_prior', 'cortex.prefix.forget_bias', 'cortex.prefix.forget_bias_z', 'cortex.prefix.gate_proj_in.bias', 'cortex.prefix.gate_proj_in.weight', 'cortex.prefix.gate_proj_in_z.bias', 'cortex.prefix.gate_proj_in_z.weight', 'cortex.prefix.gate_proj_mem.bias', 'cortex.prefix.gate_proj_mem.weight', 'cortex.prefix.gate_proj_mem_z.bias', 'cortex.prefix.gate_proj_mem_z.weight', 'cortex.prefix.input_bias', 'cortex.prefix.input_bias_z', 'cortex.prefix.score_heads.0.bias', 'cortex.prefix.score_heads.0.weight', 'cortex.prefix.score_heads.1.bias', 'cortex.prefix.score_heads.1.weight', 'cortex.prefix.summary_emb', 'cortex.prefix.summary_seeded']
+You should probably TRAIN this model on a down-stream task to be able to use it for predictions and inference.
+[cortex] reset 7 cortex submodules to nn defaults + re-applied designed inits ['prefix.[summary_emb~N(reseeded from wte on first forward),forget_bias=1,input_bias=0,gate_init=zero,forget_bias_z=1,input_bias_z=0,gate_init_z=zero]', 'latent_embed.[proj=I, bias=none]', 'latent_embed.[FROZEN at identity]'] (undo post_init clobber)
+[load] overlaid cortex-pm/pm-babi-fb/checkpoint_48558/chkpt.pt: 0 missing / 0 unexpected keys
+[arm] PrefixGatedBufferV2 n_vec=16 n_slots=64 dual=True hidden=2048
+[restore veto] re-put kept fact row vs stored carry: {'e': 2.4558406153118995e-07, 'z': 2.4558406153118995e-07}
+[32k] 200 items  (2425s)
+
+== fact probe: 200 qa1 items, chance 0.167 ==
+  text_bag           acc 0.245  (n=200, majority 0.185, l2=0.001)
+  e_write            acc 0.230  (n=200, majority 0.185, l2=0.1)
+  shuffled_e_write   acc 0.185  (n=200, majority 0.185, l2=0.0001)
+  e_slot             acc 0.235  (n=200, majority 0.185, l2=0.001)
+  shuffled_e_slot    acc 0.215  (n=200, majority 0.185, l2=0.0001)
+  final_e            acc 0.210  (n=200, majority 0.185, l2=0.1)
+  e_prev             acc 0.196  (n=199, majority 0.186, l2=0.1)
+  final_e_fact       acc 0.329  (n=140, majority 0.200, l2=0.0001)
+  z_write            acc 0.150  (n=200, majority 0.185, l2=0.0001)
+  z_slot             acc 0.220  (n=200, majority 0.185, l2=0.0001)
+  shuffled_z_slot    acc 0.215  (n=200, majority 0.185, l2=0.0001)
+  final_z            acc 0.185  (n=200, majority 0.185, l2=0.0001)
+  z_prev             acc 0.146  (n=199, majority 0.186, l2=0.1)
+  final_z_fact       acc 0.155  (n=71, majority 0.197, l2=0.0001)
+  survival e: provenance valid=True (min cos 1.0000)
+     dist    1: 6.5/16 fact rows left, any 1.00  (n=4)
+     dist  2-4: 1.0/16 fact rows left, any 0.60  (n=30)
+     dist  5-8: 1.0/16 fact rows left, any 0.52  (n=27)
+     dist   9+: 1.3/16 fact rows left, any 0.75  (n=139)
+  survival z: provenance valid=True (min cos 1.0000)
+     dist    1: 15.2/16 fact rows left, any 1.00  (n=4)
+     dist  2-4: 10.9/16 fact rows left, any 1.00  (n=30)
+     dist  5-8: 1.9/16 fact rows left, any 0.67  (n=27)
+     dist   9+: 0.2/16 fact rows left, any 0.14  (n=139)
+  own - nocarry gold margin +0.261 [+0.096, +0.417] (negative = the carry helps)
+  swap e    shift +0.448 [+0.258, +0.640]  picks donor 0.285 (own carry 0.170)
+  swap z    shift +0.014 [-0.012, +0.042]  picks donor 0.170 (own carry 0.170)
+  swap both shift +0.456 [+0.271, +0.646]  picks donor 0.305 (own carry 0.170)
+  skipped: {'fact_in_window': 7, 'fact_straddles_chunk': 1}
+
+== oracle retention: 200 items with a donor and the fact in the window (no-fact-row items included), W=16 ==
+  R = [NLL(donor) - NLL(X)] / [NLL(donor) - NLL(fact in window)]; K = fact rows per channel the question reads
+  own    all: +0.17 [+0.08,+0.25] top1 0.29 (n=200)   1: +0.14 [-0.77,+0.47] top1 0.00 (n=4)   2-4: -0.16 [-0.49,+0.08] top1 0.17 (n=30)   5-8: +0.11 [-0.21,+0.33] top1 0.30 (n=27)   9+: +0.24 [+0.15,+0.33] top1 0.32 (n=139)
+  K=16   all: +0.30 [+0.21,+0.38] top1 0.34 (n=200)   1: +0.37 [-0.50,+0.84] top1 0.25 (n=4)   2-4: +0.01 [-0.31,+0.24] top1 0.20 (n=30)   5-8: +0.15 [-0.20,+0.39] top1 0.30 (n=27)   9+: +0.37 [+0.28,+0.46] top1 0.38 (n=139)
+  far    R_W(5-8) / R_W(1) = 0.40 [-0.69, 2.85]
+  quorum R_4(1) / R_W(1) = n/a
+  restores that evicted an earlier move of the same person: {'16': 0.3}
+  skips: {}
+  READING (pre-registered 2026-12-05, {'RESTORE_KEEP': 0.8, 'RESTORE_AGE': 0.5, 'QUORUM_K': 4, 'QUORUM_FRAC': 0.5}):
+    AGE: far 0.40 < 0.5 -- restored rows are still read poorly at 5-8; retention alone will not fix the far read; QUORUM n/a
+-> eval_results/pm/limbs/pm-babi-fb/rule_global_32k  (3341s)
+=== pm_read babi (rule_global_32k) finished rc=0 (16:29:09) -> eval_results/pm/limbs/pm-babi-fb/rule_global_32k ===
+---------------------------------------
+Begin Slurm Epilog: Dec-30-2026 16:29:11
+Job ID:        17919817
+Array Job ID:  17919817_11
+User ID:       hjiang420
+Account:       gts-aivanova7-lab
+Job name:      pm_read
+Resources:     cpu=8,gres/gpu:h200=1,mem=96G,node=1
+Rsrc Used:     cput=22:12:48,vmem=0,walltime=02:46:36,mem=13791124K,energy_used=0
+Partition:     gpu-h200
+QOS:           inferno
+Nodes:         atl1-1-03-018-14-0
+---------------------------------------
