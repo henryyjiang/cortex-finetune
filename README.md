@@ -14,6 +14,23 @@ Upstream's own README (dataset download/tokenization/packing, the model-conversi
 lm_eval usage) is preserved verbatim in [README_upstream.md](README_upstream.md) and is still the
 procedure for everything this fork does not change.
 
+## Current pipeline (2026-12-30)
+
+The sections below date from September and describe the 5B setup. What runs now:
+
+| stage | script | notes |
+|---|---|---|
+| 5B pair (Control, Cortex-Initial) | `pace/control_5b.sbatch`, `pace/cortex_final_5b.sbatch`, `pace/final_5b_common.sh` | done; checkpoints @38,146 |
+| Replace (text, keep-or-replace buffer) | `pace/v2_long.sbatch` (runs `pm_limbs` [8] at batch 32) | |
+| Task training and every short limb | `pace/pm_limbs.sbatch` (`FROM_*` picks the parent) | packs from `pace/pm_prep_packs.sh` |
+| Read-outs (probe, FAR, restore, transfer, depth, BABILong, MC) | `pace/pm_limb_readout.sbatch` | switches documented in its header |
+| Benchmarks for a full model | `pace/eval_longcontext.sbatch`, `pace/eval_basic.sbatch` | set `OUT_ROOT`; pass `--checkpoint` for a trained cortex |
+| Reading results | `tools/read_last_tests.py`, `tools/stage1_reading.py` | |
+
+E eviction for the final model: `--set v2_keep_novel=3 --set v2_keep_novel_mode=ladder`.
+The September one-off launchers (B2, P1 probes, prelaunch and smoke gates, the deciding sweep)
+were removed on 2026-12-30; they are in tag `pre-cleanup-20261230`.
+
 ## The base model
 
 OLMo-2-1B, rearranged by the retrofit conversion into **prelude (4 layers) / recurrent core block

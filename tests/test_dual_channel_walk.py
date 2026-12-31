@@ -364,17 +364,6 @@ class TestTheSpectrumIsRecorded:
         st1 = rank_stats(torch.randn(1, 1, 4))
         assert st1["eff_rank_pr"] == 1.0
 
-    def test_compare_width_reads_the_new_keys_through_carry_health(self):
-        """carry_health prefixes every rank_stats key with the channel, so the
-        contrast sees e_top1_share and not top1_share.  A prefix mismatch would
-        print a blank column and read as 'the walk is old'."""
-        h = carry_health(torch.randn(1, 16, 8), 8)
-        for k in ("e_top1_share", "e_spectrum_top", "e_eff_rank_entropy_sq"):
-            assert k in h
-        src = io.open(os.path.join(REPO, "tools", "compare_width.py"),
-                      encoding="utf-8").read()
-        for k in ("e_top1_share", "e_spectrum_top", "e_eff_rank_entropy_sq"):
-            assert k in src
 
 
 # ─── the graph the walk does NOT need ───────────────────────────────────────

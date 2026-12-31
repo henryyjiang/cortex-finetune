@@ -143,10 +143,3 @@ class TestTheValidationPack:
         assert 'data/pg19_olmo_${SPLIT}_len${MAX_LENGTH}_strided' in s
         assert 'data/pg19_olmo_len${MAX_LENGTH}_strided' in s
 
-    def test_the_deciding_cells_print_the_row_count(self):
-        """n=50 was discovered after 18 cells had run.  The cell now says what
-        the pack holds, and says so LOUDER when the flag over-promises."""
-        s = self._sbatch("eval_deciding.sbatch")
-        assert "PACK_ROWS" in s
-        assert "is a CEILING" in s
-        assert "the pack binds, not the flag" in s

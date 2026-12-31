@@ -512,22 +512,6 @@ class TestTheConfigSurface:
         assert h["read_gate"] == pytest.approx(0.1)
         assert h["read_calls"] == 8
 
-    def test_suppressing_the_z_read_covers_the_in_loop_site(self):
-        """`tools/prelaunch_final._SuppressZRead` is gate 1's instrument: it
-        turns the Z read off and asserts the loss matches the E-only arm.  It
-        used to unhook `latent_init` only.  On a P3.0 arm that leaves the
-        in-loop read running, so "Z off" and "Z on" would genuinely produce the
-        same loss and the gate would PASS while measuring nothing."""
-        from tools.prelaunch_final import _SuppressZRead
-        m = _model()
-        _chain(m, n_chunks=2)                       # populate the carry
-        live, _ = _chain(m, n_chunks=2)
-        with _SuppressZRead(m.cortex):
-            assert m.cortex.latent_reader is None
-            off, _ = _chain(m, n_chunks=2)
-        assert m.cortex.latent_reader is not None, "the reader must come back"
-        assert not torch.equal(live[-1], off[-1]), (
-            "suppression changed nothing, so the gate is blind on this arm")
 
 
 class TestOffNullIsTheNoReadModel:

@@ -255,10 +255,6 @@ class TestTheLaunchers:
         with open(os.path.join(REPO, "pace", name), encoding="utf-8") as fh:
             return fh.read()
 
-    def test_the_val_pack_uses_another_seed_and_carries_answer_dep(self):
-        s = self._src("prepare_carry_task.sbatch")
-        assert 'TRAIN_SEED" = "$VAL_SEED"' in s
-        assert "--with_answer_dep" in s
 
 
     def test_the_2x2_launcher_passes_the_score(self):
